@@ -1,6 +1,6 @@
 # Giveaway GTA 6
 
-Paginile publice sunt `/giveaway/` și `/giveaway/extragere/`. Nu sunt în meniul de pe prima pagină și nu sunt în sitemap. Colectorul de chat stă în `tools/giveaway-collector/` și rulează pe PC-ul organizatorului.
+Paginile publice sunt `/giveaway/` și `/giveaway/extragere/`. Nu sunt în sitemap. Pagina privată `/giveaway/admin/` nu e legată din site și nu e în sitemap. Colectorul de chat stă în `tools/giveaway-collector/` și rulează pe PC-ul organizatorului.
 
 Premiul este un voucher digital de 100 €, la alegerea câștigătorului: PlayStation Store, Xbox, Steam sau Amazon. Nu se preschimbă în bani. Câștigătorul trebuie să fie pe live și să scrie în chat, de pe contul câștigător, în 3 minute de la anunț. Altfel trece la rezervă, cu același termen. Voucherul se trimite în privat după confirmarea din chat. Extragerea este pe 24 decembrie 2026, ora 20:00, Europa/București. În Germania, iarna, asta este ora 19:00. Înscrierile țin de la 26 noiembrie 2026, ora 00:00, până la ora extragerii. Comanda este exact `!gta6`.
 
@@ -35,9 +35,11 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 4. Pe live, `{"action":"reveal","seed":"..."}`. Deschide `/giveaway/extragere/`. Roata doar arată rezultatul.
 5. CSV-ul cu ID-urile interne este `GET /api/giveaway/export`. Nu îl publica.
 
+Aceiași pași se fac din `/giveaway/admin/`, fără PowerShell. Lipești `GIVEAWAY_ADMIN_SECRET` în câmpul de parolă. Rămâne în sessionStorage, doar în tab-ul curent, până la „Deconectare / Șterge parola”.
+
 Ban și unban: `POST /api/giveaway/ban` și `POST /api/giveaway/unban`, cu `{"platform":"tiktok","userId":"..."}`. Fă-le înainte de freeze.
 
-Clasamentul public este `GET /api/giveaway/leaderboard`. Nu conține ID-uri interne și sare peste conturile eliminate.
+Clasamentul public este `GET /api/giveaway/leaderboard`. Nu conține ID-uri interne, sare peste conturile eliminate și arată primele 20 de locuri. Lista completă pentru roată, înainte de freeze, este `GET /api/giveaway/roster`: platformă, nume și număr de intrări, fără ID-uri interne. Poate sta în cache 15 secunde. După freeze, roata folosește lista înghețată.
 
 ## Teste
 

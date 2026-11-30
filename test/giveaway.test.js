@@ -6,6 +6,8 @@ const path = require("path");
 const draw = require("../giveaway/draw-math");
 const demo = require("../giveaway/demo");
 const wheel = require("../giveaway/wheel-layout");
+const wheelPage = require("../giveaway/extragere/wheel");
+const adminPage = require("../giveaway/admin/admin");
 const { createMemoryRedis, createUpstashRedis, redisFromEnv } = require("../api/_lib/redis");
 const api = require("../api/_lib/giveaway");
 const match = require("../tools/giveaway-collector/match");
@@ -536,10 +538,273 @@ test("pages stay on the site theme and out of the homepage", () => {
   assert.match(page, /id="gw-search"/);
   assert.match(page, /Clasament/);
   assert.match(page, /15000|15 secunde/);
-  assert.equal(fs.readFileSync("index.html", "utf8").includes("/giveaway"), false);
+  assert.equal(fs.readFileSync("index.html", "utf8").includes("/giveaway/admin"), false);
   assert.equal(fs.readFileSync("sitemap.xml", "utf8").includes("giveaway"), false);
   const config = JSON.parse(fs.readFileSync("vercel.json", "utf8"));
   const giveaway = config.headers.find((item) => item.source === "/giveaway(.*)");
   assert.match(giveaway.headers[0].value, /script-src 'self'/);
   assert.match(giveaway.headers[0].value, /connect-src 'self'/);
+});
+
+test("roster lists every eligible participant and stays cacheable", async () => {
+  const options = world(Date.parse("2026-12-10T18:00:00+02:00"));
+  await postEntryApi(options, entry({ userId: "uid-zoran", handle: "zoran", displayName: "Zoran", liveId: "a", messageId: "1" }));
+  await postEntryApi(options, entry({ userId: "uid-zoran", handle: "zoran", displayName: "Zoran", liveId: "b", messageId: "2" }));
+  await postEntryApi(options, entry({ userId: "uid-ana", handle: "ana", displayName: "Ana", liveId: "a", messageId: "3" }));
+  await postEntryApi(options, entry({
+    platform: "youtube",
+    userId: "uid-youtube",
+    handle: "video",
+    displayName: "Video",
+    liveId: "yt",
+    messageId: "yt",
+  }));
+  await call(api.handleBan, {
+    method: "POST",
+    headers: auth(ADMIN),
+    body: { platform: "tiktok", userId: "uid-ana" },
+  }, options);
+  for (let i = 0; i < 20; i++) {
+    await postEntryApi(options, entry({
+      userId: "uid-bulk-" + i,
+      handle: "bulk" + String(i).padStart(2, "0"),
+      displayName: "Bulk " + i,
+      liveId: "bulk",
+      messageId: "bulk-" + i,
+    }));
+  }
+
+  const board = await call(api.handleLeaderboard, { method: "GET" }, options);
+  assert.equal(board.body.leaders.length, 20);
+  assert.equal(board.body.participants, 22);
+  const roster = await call(api.handleRoster, { method: "GET" }, options);
+  assert.equal(roster.statusCode, 200);
+  assert.equal(roster.headers["cache-control"], api.ROSTER_CACHE);
+  assert.equal(roster.body.ok, true);
+  assert.equal(roster.body.open, true);
+  assert.equal(roster.body.frozen, false);
+  assert.equal(roster.body.participants, 22);
+  assert.equal(roster.body.entries, 23);
+  assert.equal(roster.body.roster.length, 22);
+  const encoded = JSON.stringify(roster.body);
+  for (const secret of ["uid-zoran", "uid-ana", "uid-youtube", "uid-bulk-0"]) {
+    assert.equal(encoded.includes(secret), false, secret);
+  }
+  assert.equal(encoded.includes("\"userId\""), false);
+  assert.equal(encoded.includes("\"key\""), false);
+  assert.equal(roster.body.roster.some((row) => row.handle === "ana"), false);
+  const zoran = roster.body.roster.find((row) => row.handle === "zoran");
+  assert.deepEqual(Object.keys(zoran).sort(), ["displayName", "entries", "handle", "platform"]);
+  assert.equal(zoran.platform, "tiktok");
+  assert.equal(zoran.displayName, "Zoran");
+  assert.equal(zoran.entries, 2);
+  const video = roster.body.roster.find((row) => row.handle === "video");
+  assert.equal(video.platform, "youtube");
+  assert.equal(video.entries, 1);
+  assert.equal(roster.body.roster[0].platform, "tiktok");
+  assert.equal(roster.body.roster[roster.body.roster.length - 1].platform, "youtube");
+  assert.match(fs.readFileSync(path.join("api", "giveaway", "roster.js"), "utf8"), /handleRoster/);
+
+  const posted = await call(api.handleRoster, { method: "POST" }, options);
+  assert.equal(posted.statusCode, 405);
+  const missing = await call(api.handleRoster, { method: "GET" }, { env: {} });
+  assert.equal(missing.statusCode, 503);
+  assert.equal(missing.body.configured, false);
+  assert.deepEqual(missing.body.roster, []);
+  assert.equal(missing.headers["cache-control"], "no-store");
+
+  const committed = await call(api.handleDraw, {
+    method: "POST",
+    headers: auth(ADMIN),
+    body: { action: "commit", seed: "roster-seed-0123456789" },
+  }, options);
+  assert.equal(committed.statusCode, 200);
+  const late = world(CLOSE + 60 * 1000);
+  late.redis = options.redis;
+  late.env = options.env;
+  const frozen = await call(api.handleDraw, {
+    method: "POST",
+    headers: auth(ADMIN),
+    body: { action: "freeze" },
+  }, late);
+  assert.equal(frozen.statusCode, 200);
+  const after = await call(api.handleRoster, { method: "GET" }, late);
+  assert.equal(after.body.frozen, true);
+  assert.equal(after.body.open, false);
+  assert.equal(JSON.stringify(after.body).includes("uid-zoran"), false);
+});
+
+test("wheel uses the live roster until reveal and does not spin early", () => {
+  assert.ok(wheelPage.LIVE_MS >= 15000 && wheelPage.LIVE_MS <= 30000);
+  const roster = {
+    ok: true,
+    configured: true,
+    open: true,
+    frozen: false,
+    roster: [
+      { platform: "tiktok", handle: "ana", displayName: "Ana", entries: 2, userId: "uid-ana", key: "hash" },
+      { platform: "youtube", handle: "ion", displayName: "Ion", entries: 1, userId: "uid-ion" },
+    ],
+  };
+  const draw = { ok: true, configured: true, snapshot: null, result: null };
+  const live = wheelPage.plan(draw, roster);
+  assert.equal(live.mode, "live");
+  assert.equal(live.spin, false);
+  assert.equal(live.poll, true);
+  assert.equal(live.people.length, 2);
+  assert.deepEqual(Object.keys(live.people[0]).sort(), ["displayName", "entries", "handle", "platform"]);
+  assert.equal(JSON.stringify(live.people).includes("uid-ana"), false);
+  const slices = wheel.layoutSlices(live.people, "");
+  assert.ok(Math.abs(slices[0].arc / slices[1].arc - 2) < 1e-9);
+  assert.match(wheelPage.liveNote(live, roster), /Lista live/);
+  assert.match(wheelPage.OPEN_NOTE, /nu se învârte/);
+  assert.match(wheelPage.OPEN_NOTE, /mai multe intrări/);
+  const idleRoster = Object.assign({}, roster, { open: false });
+  const idle = wheelPage.plan(draw, idleRoster);
+  assert.equal(idle.mode, "live");
+  assert.equal(idle.spin, false);
+  assert.equal(idle.poll, false);
+  assert.match(wheelPage.liveNote(idle, idleRoster), /nu sunt deschise/);
+  const empty = wheelPage.plan(draw, { ok: true, open: true, frozen: false, roster: [] });
+  assert.equal(empty.people.length, 0);
+  assert.equal(empty.spin, false);
+  assert.equal(wheelPage.liveNote(empty, { open: true }), wheelPage.EMPTY_NOTE);
+  const frozen = wheelPage.plan({
+    ok: true,
+    snapshot: { list: [{ key: "k", handle: "ana", weight: 2 }] },
+    result: null,
+  }, { ok: true, frozen: true, open: false, roster: [] });
+  assert.equal(frozen.mode, "snapshot");
+  assert.equal(frozen.spin, false);
+  assert.equal(frozen.poll, false);
+  const revealed = wheelPage.plan({
+    ok: true,
+    snapshot: { list: [{ key: "k", handle: "ana", weight: 2 }] },
+    result: { winner: { key: "k", handle: "ana" } },
+  }, null);
+  assert.equal(revealed.mode, "snapshot");
+  assert.equal(revealed.spin, true);
+  assert.equal(revealed.poll, false);
+  const source = fs.readFileSync(path.join("giveaway", "extragere", "wheel.js"), "utf8");
+  assert.match(source, /\/api\/giveaway\/roster/);
+  const renderLive = source.slice(source.indexOf("function renderLive"), source.indexOf("async function readJson"));
+  assert.equal(renderLive.includes("spinSlices"), false);
+});
+
+test("admin page stays private and off the public site", () => {
+  const adminHtml = fs.readFileSync(path.join("giveaway", "admin", "index.html"), "utf8");
+  const adminJs = fs.readFileSync(path.join("giveaway", "admin", "admin.js"), "utf8");
+  assert.match(adminHtml, /class="subpage"/);
+  assert.match(adminHtml, /class="back"/);
+  assert.match(adminHtml, /class="eyebrow"/);
+  assert.match(adminHtml, /class="fineprint"/);
+  assert.match(adminHtml, /href="\/style\.css/);
+  assert.match(adminHtml, /src="\/giveaway\/admin\/admin\.js/);
+  assert.match(adminHtml, /name="robots"\s+content="noindex,\s*nofollow"/);
+  assert.match(adminHtml, /Deconectare \/ Șterge parola/);
+  assert.match(adminHtml, /Generează seed aleator/);
+  assert.match(adminHtml, /Copiază seed/);
+  assert.match(adminHtml, /Publică hash \(Commit\)/);
+  assert.match(adminHtml, /Îngheață lista \(Freeze\)/);
+  assert.match(adminHtml, /24 decembrie 2026/);
+  assert.match(adminHtml, /19:00/);
+  assert.match(adminHtml, /Extrage câștigătorul \(Reveal\)/);
+  assert.match(adminHtml, /href="\/giveaway\/extragere\/"/);
+  assert.match(adminHtml, /value="tiktok"/);
+  assert.match(adminHtml, /value="youtube"/);
+  assert.match(adminHtml, />Ban</);
+  assert.match(adminHtml, />Unban</);
+  assert.match(adminHtml, /gta6-entries\.csv/);
+  assert.match(adminHtml, /Reîmprospătează/);
+  assert.match(adminHtml, /nu salvează seed-ul/i);
+  assert.doesNotMatch(adminHtml, /<script(?![^>]*\ssrc=)/i);
+  assert.doesNotMatch(adminHtml, /\son[a-z]+=/i);
+  assert.match(adminJs, /sessionStorage/);
+  assert.match(adminJs, /Authorization/);
+  assert.match(adminJs, /Bearer /);
+  assert.match(adminJs, /crypto\.getRandomValues/);
+  assert.match(adminJs, /\/api\/giveaway\/stats/);
+  assert.match(adminJs, /\/api\/giveaway\/draw/);
+  assert.match(adminJs, /\/api\/giveaway\/ban/);
+  assert.match(adminJs, /\/api\/giveaway\/unban/);
+  assert.match(adminJs, /\/api\/giveaway\/export/);
+  assert.doesNotMatch(adminJs, /Bearer\s+[A-Za-z0-9]{16,}/);
+
+  const seed = adminPage.randomSeedHex();
+  assert.match(seed, /^[0-9a-f]{64}$/);
+  assert.notEqual(seed, adminPage.randomSeedHex());
+  assert.deepEqual(adminPage.authHeaders("secret-value"), {
+    Accept: "application/json",
+    Authorization: "Bearer secret-value",
+  });
+  assert.deepEqual(adminPage.drawPayload("commit", seed), { action: "commit", seed: seed });
+  assert.deepEqual(adminPage.drawPayload("freeze"), { action: "freeze" });
+  assert.deepEqual(adminPage.drawPayload("reveal", seed), { action: "reveal", seed: seed });
+  assert.deepEqual(adminPage.banPayload("youtube", "abc"), { platform: "youtube", userId: "abc" });
+  assert.equal(adminPage.EXPORT_NAME, "gta6-entries.csv");
+  assert.equal(adminPage.STORAGE_KEY, "kipzone.giveaway.adminSecret");
+  assert.equal(adminPage.failureText({ status: 409 }, { message: "Lista este deja înghețată." }, "x"), "Lista este deja înghețată.");
+  assert.match(adminPage.failureText({ status: 401 }, { message: "Neautorizat." }, "x"), /^Neautorizat/);
+  assert.equal(adminPage.failureText({ status: 500 }, {}, "Încearcă din nou."), "Încearcă din nou.");
+  const open = adminPage.describeStatus({
+    ok: true,
+    configured: true,
+    open: true,
+    frozen: false,
+    revealed: false,
+    participants: 3,
+    entries: 5,
+    commitHash: null,
+  }, { ok: true, configured: true, commit: null, snapshot: null, result: null });
+  assert.equal(open.configured, true);
+  assert.equal(open.phase, "Deschisă");
+  assert.equal(open.participants, 3);
+  assert.equal(open.entries, 5);
+  assert.equal(open.commitHash, "");
+  const revealed = adminPage.describeStatus({
+    ok: true,
+    configured: true,
+    open: false,
+    frozen: true,
+    revealed: true,
+    participants: 3,
+    entries: 5,
+    commitHash: "abc",
+  }, {
+    ok: true,
+    commit: { hash: "abc" },
+    snapshot: { hash: "def", participants: 3, entries: 5 },
+    result: { winner: { handle: "ana", platform: "tiktok", entries: 2, userId: "uid-ana" } },
+  });
+  assert.equal(revealed.phase, "Câștigător extras");
+  assert.equal(revealed.commitHash, "abc");
+  assert.equal(revealed.snapshotHash, "def");
+  assert.match(adminPage.winnerLine(revealed && {
+    result: { winner: { handle: "ana", platform: "tiktok", entries: 2, userId: "uid-ana" } },
+  }), /@ana/);
+  assert.equal(adminPage.describeStatus({ ok: false, configured: false }, null).phase, "Neconfigurată");
+  assert.match(adminPage.CONFIRM.freeze, /24 decembrie 2026/);
+  assert.match(adminPage.CONFIRM.freeze, /19:00/);
+  assert.match(adminPage.CONFIRM.freeze, /Europa\/București/);
+  assert.match(adminPage.CONFIRM.reveal, /nu se mai poate schimba/);
+
+  const pages = [
+    "index.html",
+    "shop.html",
+    path.join("shop", "index.html"),
+    path.join("setup", "index.html"),
+    path.join("giveaway", "index.html"),
+    path.join("giveaway", "extragere", "index.html"),
+  ];
+  for (const file of pages) {
+    assert.equal(fs.readFileSync(file, "utf8").includes("/giveaway/admin"), false, file);
+  }
+  assert.equal(fs.readFileSync("sitemap.xml", "utf8").includes("giveaway"), false);
+  assert.match(fs.readFileSync("robots.txt", "utf8"), /Disallow:\s*\/giveaway\/admin\//);
+  const config = JSON.parse(fs.readFileSync("vercel.json", "utf8"));
+  const giveawayHeaders = config.headers.find((item) => item.source === "/giveaway(.*)");
+  assert.match(giveawayHeaders.headers[0].value, /script-src 'self'/);
+  assert.match(giveawayHeaders.headers[0].value, /connect-src 'self'/);
+  const robotsHeader = config.headers.find((item) => item.source === "/giveaway/admin(.*)");
+  assert.match(robotsHeader.headers[0].value, /noindex,\s*nofollow/);
 });

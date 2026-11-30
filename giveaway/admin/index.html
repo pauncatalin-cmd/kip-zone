@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#080a0b">
+<meta name="robots" content="noindex, nofollow">
+<meta name="description" content="Pagină privată pentru organizatorul giveaway-ului GTA 6.">
+<title>Admin giveaway GTA 6 — KIP ZONE</title>
+<link rel="icon" href="/favicon.ico?v=brand-20261116" sizes="any">
+<link rel="icon" href="/assets/favicon-32.png?v=brand-20261116" type="image/png" sizes="32x32">
+<link rel="icon" href="/assets/favicon-16.png?v=brand-20261116" type="image/png" sizes="16x16">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png?v=brand-20261116">
+<link rel="stylesheet" href="/style.css?v=gta6-admin-20261130">
+</head>
+<body>
+<a class="skip" href="#main">Sari la conținut</a>
+<main id="main" class="subpage">
+  <div class="backdrop" aria-hidden="true"><div class="grid"></div></div>
+  <div class="wrap">
+    <a class="back" href="/giveaway/">← Giveaway</a>
+    <p class="eyebrow"><span class="status-light"></span> Doar organizatorul</p>
+    <h1>Admin GTA 6</h1>
+    <p class="lede">Pagina nu e în meniu. Parola rămâne în acest tab până apeși „Deconectare / Șterge parola” sau închizi tab-ul. Nu e scrisă în pagină.</p>
+
+    <h2>Parolă</h2>
+    <h3><label for="admin-secret">GIVEAWAY_ADMIN_SECRET</label></h3>
+    <form id="admin-auth" class="gw-search">
+      <input id="admin-secret" type="password" autocomplete="off" spellcheck="false" placeholder="Lipește secretul de admin">
+      <button class="btn" type="submit">Salvează parola</button>
+    </form>
+    <p class="gw-actions">
+      <button class="btn" id="admin-logout" type="button">Deconectare / Șterge parola</button>
+    </p>
+    <p id="admin-auth-status" class="gw-status" role="status"></p>
+
+    <div id="admin-panel" hidden>
+      <h2>Situație</h2>
+      <p class="lede">Datele vin din situația live și din extragere. Apasă Reîmprospătează după fiecare pas.</p>
+      <p class="gw-actions">
+        <button class="btn" id="admin-refresh" type="button">Reîmprospătează</button>
+      </p>
+      <dl class="specs">
+        <div class="spec"><dt>Configurată</dt><dd id="admin-configured">–</dd></div>
+        <div class="spec"><dt>Stare</dt><dd id="admin-phase">–</dd></div>
+        <div class="spec"><dt>Participanți</dt><dd id="admin-participants">–</dd></div>
+        <div class="spec"><dt>Intrări</dt><dd id="admin-entries">–</dd></div>
+        <div class="spec"><dt>Hash commit</dt><dd id="admin-commit" class="gw-hash">–</dd></div>
+        <div class="spec"><dt>Hash listă</dt><dd id="admin-snapshot" class="gw-hash">–</dd></div>
+        <div class="spec"><dt>Câștigător</dt><dd id="admin-winner">–</dd></div>
+      </dl>
+      <p id="admin-status-note" class="gw-status" role="status"></p>
+
+      <h2>Commit seed</h2>
+      <p class="gw-alert">Serverul nu salvează seed-ul. Copiază-l și păstrează-l într-un loc sigur. Fără el nu poți extrage câștigătorul.</p>
+      <h3><label for="admin-seed">Seed secret</label></h3>
+      <div class="gw-search">
+        <input id="admin-seed" class="gw-secret" type="text" maxlength="512" autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" placeholder="Seed secret">
+      </div>
+      <p class="gw-actions">
+        <button class="btn" id="admin-seed-generate" type="button">Generează seed aleator</button>
+        <button class="btn" id="admin-seed-copy" type="button">Copiază seed</button>
+        <button class="btn" id="admin-commit-btn" type="button">Publică hash (Commit)</button>
+      </p>
+      <p id="admin-commit-status" class="gw-status" role="status"></p>
+
+      <h2>Freeze listă</h2>
+      <p class="lede">Înghețarea merge începând cu 24 decembrie 2026, ora 20:00, Europa/București (19:00 în Germania). Înainte de ora asta serverul refuză freeze-ul. Fă ban-urile înainte.</p>
+      <p class="gw-actions">
+        <button class="btn" id="admin-freeze" type="button">Îngheață lista (Freeze)</button>
+      </p>
+      <p id="admin-freeze-status" class="gw-status" role="status"></p>
+
+      <h2>Reveal câștigător</h2>
+      <p class="lede">Introdu seed-ul salvat la commit. După extragere, deschide roata ca s-o vadă live-ul.</p>
+      <h3><label for="admin-reveal-seed">Seed salvat</label></h3>
+      <div class="gw-search">
+        <input id="admin-reveal-seed" class="gw-secret" type="text" maxlength="512" autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" placeholder="Seed salvat la commit">
+      </div>
+      <p class="gw-actions">
+        <button class="btn" id="admin-reveal" type="button">Extrage câștigătorul (Reveal)</button>
+        <a class="btn" href="/giveaway/extragere/"><span>Deschide roata live</span></a>
+      </p>
+      <p id="admin-reveal-status" class="gw-status" role="status"></p>
+
+      <h2>Ban / Unban</h2>
+      <p class="lede">Platforma și userId-ul intern, nu numele din chat. Fă asta înainte de freeze.</p>
+      <h3><label for="admin-user-id">Participant</label></h3>
+      <div class="gw-search">
+        <label class="sr-only" for="admin-platform">Platformă</label>
+        <select id="admin-platform">
+          <option value="tiktok">tiktok</option>
+          <option value="youtube">youtube</option>
+        </select>
+        <input id="admin-user-id" type="text" maxlength="128" autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" placeholder="userId">
+      </div>
+      <p class="gw-actions">
+        <button class="btn" id="admin-ban" type="button">Ban</button>
+        <button class="btn" id="admin-unban" type="button">Unban</button>
+      </p>
+      <p id="admin-ban-status" class="gw-status" role="status"></p>
+
+      <h2>Export CSV</h2>
+      <p class="lede">Descarcă gta6-entries.csv. Conține ID-uri interne. Nu îl publica.</p>
+      <p class="gw-actions">
+        <button class="btn" id="admin-export" type="button">Descarcă CSV</button>
+      </p>
+      <p id="admin-export-status" class="gw-status" role="status"></p>
+    </div>
+
+    <p class="fineprint">© 2026 KIP. Gaming. Comunitate. Energie.</p>
+  </div>
+</main>
+<noscript>
+  <p class="gw-alert">Activează JavaScript ca să folosești pagina de admin.</p>
+</noscript>
+<script defer src="/giveaway/admin/admin.js?v=gta6-admin-20261130"></script>
+</body>
+</html>
