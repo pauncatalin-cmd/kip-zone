@@ -1,4 +1,6 @@
 User-agent: *
 Allow: /
+Disallow: /giveaway/admin/
+Disallow: /giveaway/admin
 
 Sitemap: https://kipzone.ro/sitemap.xml

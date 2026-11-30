@@ -593,9 +593,29 @@ button:focus-visible {
   border-radius: 0;
 }
 
-.gw-search input:focus-visible {
+.gw-search input:focus-visible,
+.gw-search select:focus-visible {
   outline: 2px solid var(--cyan);
   outline-offset: 3px;
+}
+
+.gw-search select {
+  flex: none;
+  min-width: 8.5rem;
+  min-height: 48px;
+  border: 1px solid #ffd34f45;
+  background: #121614cc;
+  color: var(--text);
+  font: 600 16px/1.2 Barlow, Arial, sans-serif;
+  padding: 0 14px;
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.gw-search input.gw-secret {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 14px;
+  letter-spacing: 0.01em;
 }
 
 .gw-search .btn {
@@ -612,6 +632,32 @@ button:focus-visible {
   margin: 10px 0 0;
   color: var(--muted);
   font-size: 14px;
+}
+
+.gw-status.is-ok { color: var(--gold); }
+
+.gw-status.is-error { color: #ff8d8d; }
+
+.gw-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0 0;
+}
+
+.gw-actions .btn {
+  width: auto;
+  flex: none;
+  min-height: 48px;
+  padding-inline: 18px;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.gw-actions .btn:disabled,
+.gw-search .btn:disabled {
+  opacity: 0.55;
+  cursor: wait;
 }
 
 .gw-hash {
@@ -718,5 +764,7 @@ button:focus-visible {
 
   .gw-search { flex-direction: column; }
 
-  .gw-search .btn { width: 100%; }
+  .gw-search .btn,
+  .gw-search select,
+  .gw-actions .btn { width: 100%; }
 }

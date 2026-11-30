@@ -38,9 +38,9 @@ function adminSecret(env) {
   return env.GIVEAWAY_INGEST_SECRET || "";
 }
 
-function sendJson(res, status, body) {
+function sendJson(res, status, body, cacheControl) {
   res.setHeader("Content-Type", "application/json; charset=utf-8");
-  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("Cache-Control", cacheControl || "no-store");
   res.status(status).json(body);
 }
 
@@ -406,6 +406,24 @@ function rankLeaders(rows) {
     }))
     .filter((row) => row.entries > 0 && row.handle)
     .sort((a, b) => b.entries - a.entries || a.handle.localeCompare(b.handle, "ro") || a.platform.localeCompare(b.platform));
+}
+
+const ROSTER_CACHE = "public, max-age=15, s-maxage=15, stale-while-revalidate=30";
+
+function publicRoster(rows) {
+  return rows
+    .map((row) => ({
+      platform: row.platform,
+      handle: row.handle,
+      displayName: row.displayName,
+      entries: rosterEntries(row),
+    }))
+    .filter((row) => row.entries > 0 && row.handle)
+    .sort((a, b) => {
+      return a.platform.localeCompare(b.platform)
+        || a.handle.localeCompare(b.handle, "ro")
+        || String(a.displayName || "").localeCompare(String(b.displayName || ""), "ro");
+    });
 }
 
 function parseStored(raw) {
@@ -913,6 +931,45 @@ async function handleLeaderboard(req, res, overrides) {
   }
 }
 
+async function readRoster(redis, now) {
+  const rows = publicRoster(await loadRoster(redis));
+  const closed = await isClosed(redis);
+  const state = windowState(now, closed);
+  return {
+    ok: true,
+    configured: true,
+    open: state.open,
+    frozen: closed,
+    participants: rows.length,
+    entries: rows.reduce((sum, row) => sum + row.entries, 0),
+    roster: rows,
+  };
+}
+
+async function handleRoster(req, res, overrides) {
+  try {
+    if (method(req) !== "GET") {
+      sendJson(res, 405, { ok: false, error: "method", message: "Folosește GET." });
+      return;
+    }
+    const redis = await redisOf(overrides);
+    if (!redis.ok) {
+      const body = notConfigured(redis).body;
+      body.configured = false;
+      body.open = false;
+      body.frozen = false;
+      body.participants = null;
+      body.entries = null;
+      body.roster = [];
+      sendJson(res, 503, body);
+      return;
+    }
+    sendJson(res, 200, await readRoster(redis.client, nowOf(overrides)), ROSTER_CACHE);
+  } catch (error) {
+    sendJson(res, 502, { ok: false, error: "redis", message: "Lista nu a putut fi citită. Încearcă din nou." });
+  }
+}
+
 async function handleExport(req, res, overrides) {
   try {
     if (method(req) !== "GET") {
@@ -964,6 +1021,8 @@ module.exports = {
   handleSearch,
   handleStats,
   handleLeaderboard,
+  handleRoster,
+  ROSTER_CACHE,
   handleDraw,
   handleExport,
   validateEntry,

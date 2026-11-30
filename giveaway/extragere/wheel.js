@@ -1,4 +1,62 @@
-(function () {
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === "object" && module.exports) module.exports = api;
+  if (root) root.GiveawayWheelPage = api;
+  const hasWheel = typeof document !== "undefined" && document.getElementById && document.getElementById("gw-wheel");
+  if (hasWheel) api.start();
+})(typeof globalThis !== "undefined" ? globalThis : this, function () {
+  const LIVE_MS = 20000;
+  const WAITING_NOTE = "Așteptăm extragerea din 24 decembrie, ora 20:00 (Europa/București).";
+  const OPEN_NOTE = "Lista live de acum, cu toți participanții eligibili. Felia e mai mare dacă ai mai multe intrări. Se actualizează singură cât timp înscrierile sunt deschise. Roata nu se învârte înainte de extragere.";
+  const IDLE_NOTE = "Lista live de acum, cu toți participanții eligibili. Felia e mai mare dacă ai mai multe intrări. Înscrierile nu sunt deschise acum. Roata nu se învârte înainte de extragere.";
+  const EMPTY_NOTE = "Lista live e goală momentan. Când intră lume, feliile apar aici și cresc odată cu intrările.";
+
+  function livePeople(rosterData) {
+    const rows = rosterData && Array.isArray(rosterData.roster) ? rosterData.roster : [];
+    const people = [];
+    for (let index = 0; index < rows.length; index++) {
+      const row = rows[index];
+      if (!row || typeof row !== "object") continue;
+      const entries = Number(row.entries);
+      if (!Number.isInteger(entries) || entries <= 0) continue;
+      if (!row.handle) continue;
+      people.push({
+        platform: row.platform || "",
+        handle: row.handle,
+        displayName: row.displayName || "",
+        entries: entries,
+      });
+    }
+    return people;
+  }
+
+  function plan(drawData, rosterData) {
+    const unavailable = !drawData || drawData.configured === false;
+    const list = drawData && drawData.snapshot && Array.isArray(drawData.snapshot.list) ? drawData.snapshot.list : null;
+    const winner = drawData && drawData.result && drawData.result.winner;
+    if (list) {
+      return { mode: "snapshot", spin: Boolean(winner), poll: false, people: list };
+    }
+    if (unavailable || (rosterData && rosterData.configured === false)) {
+      return { mode: "waiting", spin: false, poll: false, people: [] };
+    }
+    const frozen = Boolean(rosterData && rosterData.frozen);
+    const open = !rosterData || rosterData.open !== false;
+    return {
+      mode: "live",
+      spin: false,
+      poll: !frozen && open,
+      people: livePeople(rosterData),
+    };
+  }
+
+  function liveNote(view, rosterData) {
+    if (!view.people.length) return EMPTY_NOTE;
+    if (rosterData && rosterData.open) return OPEN_NOTE;
+    return IDLE_NOTE;
+  }
+
+  function start() {
   const canvas = document.getElementById("gw-wheel");
   const note = document.getElementById("gw-wheel-note");
   const result = document.getElementById("gw-result");
@@ -10,6 +68,9 @@
   const reel = document.getElementById("gw-reel");
   const colors = ["#121614", "#12343a", "#2a2412", "#3a2218"];
   let spinToken = 0;
+  let pollTimer = 0;
+  let ticking = false;
+  let seen = false;
 
   function platformLabel(id) {
     if (id === "tiktok") return "TikTok";
@@ -164,6 +225,7 @@
       addRow("Câștigător", "Încă nu este extras.");
       paint(window.GiveawayWheel.layoutSlices(list || [], ""), false);
       showReel("", false);
+      if (list) setText(note, WAITING_NOTE);
       return;
     }
     const slices = window.GiveawayWheel.layoutSlices(list || [], winner.key);
@@ -212,11 +274,62 @@
     }
   }
 
-  async function load() {
+  function stopPolling() {
+    if (pollTimer) {
+      window.clearTimeout(pollTimer);
+      pollTimer = 0;
+    }
+  }
+
+  function schedulePoll() {
+    if (pollTimer) return;
+    pollTimer = window.setTimeout(() => {
+      pollTimer = 0;
+      load();
+    }, LIVE_MS);
+  }
+
+  function renderLive(view, rosterData) {
+    paint(window.GiveawayWheel.layoutSlices(view.people, ""), false);
+    showReel("", false);
+    result.replaceChildren();
+    addRow("Câștigător", "Încă nu este extras.");
+    setText(note, liveNote(view, rosterData));
+  }
+
+  async function readJson(url, cacheMode) {
+    const response = await fetch(url, {
+      headers: { Accept: "application/json" },
+      cache: cacheMode || "no-store",
+    });
+    let data = null;
     try {
-      const response = await fetch("/api/giveaway/draw?full=1", { headers: { Accept: "application/json" }, cache: "no-store" });
-      const data = await response.json();
-      if (response.status === 503 || data.configured === false) {
+      data = await response.json();
+    } catch (error) {
+      data = null;
+    }
+    return { response: response, data: data };
+  }
+
+  async function load() {
+    if (ticking) return;
+    ticking = true;
+    let keepPolling = false;
+    try {
+      const drawResult = await readJson("/api/giveaway/draw?full=1", "no-store");
+      const drawData = drawResult.data || {};
+      const early = plan(drawData, null);
+      let rosterData = null;
+      if (early.mode !== "snapshot") {
+        const rosterResult = await readJson("/api/giveaway/roster", "default");
+        rosterData = rosterResult.data;
+        if (rosterResult.response.status === 503 && early.mode === "waiting") {
+          rosterData = { configured: false, roster: [] };
+        }
+      }
+      const view = plan(drawData, rosterData);
+      if (drawResult.response.status === 503 || drawData.configured === false) {
+        stopPolling();
         showAlert("Rezultatul nu e gata încă. Revino pe 24 decembrie, la extragere.");
         setText(commitEl, "Încă nu e publicat.");
         setText(snapshotEl, "Încă nu e înghețată.");
@@ -226,14 +339,33 @@
         return;
       }
       showAlert("");
-      setText(commitEl, data.commit && data.commit.hash ? data.commit.hash : "Încă nu a fost publicat.");
-      setText(snapshotEl, data.snapshot && data.snapshot.hash ? data.snapshot.hash : "Lista nu este înghețată.");
-      setText(seedEl, data.result && data.result.seed ? data.result.seed : "Ascuns până la extragere.");
-      renderResult(data);
-      verify(data);
+      setText(commitEl, drawData.commit && drawData.commit.hash ? drawData.commit.hash : "Încă nu a fost publicat.");
+      setText(snapshotEl, drawData.snapshot && drawData.snapshot.hash ? drawData.snapshot.hash : "Lista nu este înghețată.");
+      setText(seedEl, drawData.result && drawData.result.seed ? drawData.result.seed : "Ascuns până la extragere.");
+      if (view.mode === "snapshot") {
+        stopPolling();
+        seen = true;
+        renderResult(drawData);
+        verify(drawData);
+        return;
+      }
+      if (seen && (!rosterData || rosterData.ok === false)) {
+        keepPolling = true;
+        return;
+      }
+      renderLive(view, rosterData);
+      seen = true;
+      keepPolling = view.poll;
     } catch (error) {
-      showAlert("Extragerea nu poate fi citită acum. Reîncarcă pagina.");
-      paint([], false);
+      if (!seen) {
+        showAlert("Extragerea nu poate fi citită acum. Reîncarcă pagina.");
+        paint([], false);
+      }
+      keepPolling = true;
+    } finally {
+      ticking = false;
+      if (keepPolling) schedulePoll();
+      else stopPolling();
     }
   }
 
@@ -308,15 +440,28 @@
     });
   }
 
-  function start() {
-    paint([], false);
-    if (window.GiveawayDemo && window.GiveawayDemo.isDemo(window.location.search)) {
-      runDemo();
-      return;
+    function boot() {
+      paint([], false);
+      if (window.GiveawayDemo && window.GiveawayDemo.isDemo(window.location.search)) {
+        runDemo();
+        return;
+      }
+      load();
     }
-    load();
+
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(boot);
+    else boot();
   }
 
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(start);
-  else start();
-})();
+  return {
+    LIVE_MS: LIVE_MS,
+    WAITING_NOTE: WAITING_NOTE,
+    OPEN_NOTE: OPEN_NOTE,
+    IDLE_NOTE: IDLE_NOTE,
+    EMPTY_NOTE: EMPTY_NOTE,
+    plan: plan,
+    livePeople: livePeople,
+    liveNote: liveNote,
+    start: start,
+  };
+});
