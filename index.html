@@ -30,6 +30,42 @@
 <style>
   .giveaway-link { grid-column: 1 / -1; justify-self: center; width: calc((100% - 8px) / 2); }
   @media (min-width: 840px) { .giveaway-link { grid-column: 3; justify-self: stretch; width: auto; } }
+  .scene-link {
+    grid-column: 1 / -1;
+    gap: 10px;
+    min-height: 64px;
+    padding-block: 10px;
+  }
+  .scene-copy {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    min-width: 0;
+    text-align: center;
+    white-space: normal;
+  }
+  .scene-link .scene-title {
+    white-space: normal;
+    line-height: 1.15;
+  }
+  .scene-link .scene-note {
+    white-space: normal;
+    text-transform: none;
+    letter-spacing: 0.01em;
+    font: 500 13px/1.35 Barlow, Arial, sans-serif;
+    color: #d5d9d4;
+  }
+  @media (max-width: 380px) {
+    .scene-link .scene-note { font-size: 12px; }
+  }
+  @media (min-width: 840px) {
+    .scene-link {
+      grid-column: 2 / 5;
+      min-height: clamp(72px, min(12vh, 8vw), 108px);
+    }
+    .scene-link .scene-note { font-size: clamp(15px, 1.7vh, 18px); }
+  }
 </style>
 </head>
 <body>
@@ -101,6 +137,13 @@
       <a class="btn" data-track="overlay" href="https://pauncatalin-cmd.github.io/overlay-shop/" target="_blank" rel="noopener noreferrer">
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="12" height="9" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.7"/><rect x="8.5" y="10" width="12" height="9" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>
         <span>Overlay Studio</span>
+      </a>
+      <a class="btn scene-link" data-track="scene" href="https://pauncatalin-cmd.github.io/startingscene/creator/" target="_blank" rel="noopener noreferrer">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M9 5v14M15 5v14" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>
+        <span class="scene-copy">
+          <span class="scene-title">Scene Start / Pauză / Ending</span>
+          <span class="scene-note">Îți faci scenele de start, pauză și final pentru stream</span>
+        </span>
       </a>
       <a class="btn giveaway-link" data-track="giveaway" href="/giveaway/">
         <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 8h18v4H3zM5 12v9h14v-9M12 8v13"/><path d="M12 8H8a3 3 0 1 1 3-3l1 3Zm0 0h4a3 3 0 1 0-3-3l-1 3Z"/></svg>
