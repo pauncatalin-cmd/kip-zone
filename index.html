@@ -29,8 +29,11 @@
 <link rel="stylesheet" href="style.css?v=outline-20261220">
 <link rel="stylesheet" href="assets/kip-outline.css?v=outline-20261220">
 <style>
-  .giveaway-link { grid-column: 1 / -1; justify-self: center; width: calc((100% - 8px) / 2); }
-  @media (min-width: 840px) { .giveaway-link { grid-column: 3; justify-self: stretch; width: auto; } }
+  @media (min-width: 840px) {
+    .link-grid { grid-template-columns: repeat(10, minmax(0, 1fr)); }
+    .link-grid > .btn { grid-column: span 2; }
+    .link-grid > .overlay-link { grid-column: 4 / span 2; }
+  }
 </style>
 </head>
 <body>
@@ -77,6 +80,10 @@
         <img src="assets/youtube.svg" alt="" width="18" height="18">
         <span>YouTube</span>
       </a>
+      <a class="btn" data-track="twitch" href="https://www.twitch.tv/kipanu" target="_blank" rel="noopener noreferrer">
+        <img src="assets/twitch.svg" alt="" width="18" height="18">
+        <span>Twitch</span>
+      </a>
       <a class="btn" data-track="instagram" href="https://www.instagram.com/pauncatalin/" target="_blank" rel="noopener noreferrer">
         <img src="assets/instagram.svg" alt="" width="18" height="18">
         <span>Instagram</span>
@@ -101,7 +108,7 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M8 20h8M12 16v4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
         <span>Configurație PC</span>
       </a>
-      <a class="btn" data-track="overlay" href="https://pauncatalin-cmd.github.io/overlay-shop/" target="_blank" rel="noopener noreferrer">
+      <a class="btn overlay-link" data-track="overlay" href="https://pauncatalin-cmd.github.io/overlay-shop/" target="_blank" rel="noopener noreferrer">
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="12" height="9" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.7"/><rect x="8.5" y="10" width="12" height="9" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>
         <span>Overlay Studio</span>
       </a>
