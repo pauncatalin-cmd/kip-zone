@@ -1,0 +1,60 @@
+/* KIP Logo animated gold outline (matches 1370x1148 emblem contour) */
+.kip-outline-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  display: block;
+}
+.kip-outline-svg .kip-base {
+  fill: none;
+  stroke: #ffd34f;
+  stroke-opacity: 0.16;
+  stroke-width: 5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.kip-outline-svg .kip-comet {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  will-change: stroke-dashoffset;
+}
+.kip-outline-svg .kip-aura {
+  stroke: #ffb82e;
+  stroke-opacity: 0.45;
+  stroke-width: 32;
+  stroke-dasharray: 210 790;
+  animation: kipTraceAura 6s linear infinite;
+}
+.kip-outline-svg .kip-tail {
+  stroke: #d9941c;
+  stroke-opacity: 0.58;
+  stroke-width: 10;
+  stroke-dasharray: 230 770;
+  animation: kipTraceTail 6s linear infinite;
+}
+.kip-outline-svg .kip-mid {
+  stroke: #ffd34f;
+  stroke-opacity: 0.94;
+  stroke-width: 8.5;
+  stroke-dasharray: 115 885;
+  animation: kipTraceMid 6s linear infinite;
+}
+.kip-outline-svg .kip-head {
+  stroke: #fff7d4;
+  stroke-opacity: 1;
+  stroke-width: 7;
+  stroke-dasharray: 34 966;
+  animation: kipTraceHead 6s linear infinite;
+}
+@keyframes kipTraceTail { from { stroke-dashoffset: 1000; } to { stroke-dashoffset: 0; } }
+@keyframes kipTraceAura { from { stroke-dashoffset: 970; } to { stroke-dashoffset: -30; } }
+@keyframes kipTraceMid  { from { stroke-dashoffset: 885; } to { stroke-dashoffset: -115; } }
+@keyframes kipTraceHead { from { stroke-dashoffset: 804; } to { stroke-dashoffset: -196; } }
+@media (prefers-reduced-motion: reduce) {
+  .kip-outline-svg .kip-comet { display: none; animation: none !important; }
+  .kip-outline-svg .kip-base { stroke-opacity: 0.32; }
+}

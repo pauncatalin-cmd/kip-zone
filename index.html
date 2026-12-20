@@ -26,7 +26,8 @@
 <link rel="icon" href="assets/favicon-32.png?v=brand-20261116" type="image/png" sizes="32x32">
 <link rel="icon" href="assets/favicon-16.png?v=brand-20261116" type="image/png" sizes="16x16">
 <link rel="apple-touch-icon" href="assets/apple-touch-icon.png?v=brand-20261116">
-<link rel="stylesheet" href="style.css?v=followers-total-20261117">
+<link rel="stylesheet" href="style.css?v=outline-20261220">
+<link rel="stylesheet" href="assets/kip-outline.css?v=outline-20261220">
 <style>
   .giveaway-link { grid-column: 1 / -1; justify-self: center; width: calc((100% - 8px) / 2); }
   @media (min-width: 840px) { .giveaway-link { grid-column: 3; justify-self: stretch; width: auto; } }
@@ -42,11 +43,13 @@
   </div>
   <div class="landing-inner">
     <header class="identity">
-      <picture class="emblem">
-        <source srcset="assets/kip-emblem.avif?v=brand-20261116" type="image/avif">
-        <source srcset="assets/kip-emblem.webp?v=brand-20261116" type="image/webp">
-        <img src="assets/kip-emblem.png?v=brand-20261116" alt="Logo KIP auriu" width="1370" height="1148" fetchpriority="high">
-      </picture>
+      <div class="kip-emblem-wrap" data-kip-outline>
+        <picture class="emblem">
+          <source srcset="assets/kip-emblem.avif?v=brand-20261116" type="image/avif">
+          <source srcset="assets/kip-emblem.webp?v=brand-20261116" type="image/webp">
+          <img src="assets/kip-emblem.png?v=brand-20261116" alt="Logo KIP auriu" width="1370" height="1148" fetchpriority="high">
+        </picture>
+      </div>
       <div class="identity-copy">
         <p class="eyebrow"><span class="status-light"></span> Gaming / Live / Comunitate</p>
         <h1>KIP ZONE</h1>
@@ -112,5 +115,6 @@
 </main>
 <script defer src="/live.js?v=followers-total-20261117"></script>
 <script defer src="/_vercel/insights/script.js"></script>
+<script src="assets/kip-outline.js?v=outline-20261220" defer></script>
 </body>
 </html>

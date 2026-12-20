@@ -768,3 +768,10 @@ button:focus-visible {
   .gw-search select,
   .gw-actions .btn { width: 100%; }
 }
+
+.kip-emblem-wrap {
+  position: relative;
+  display: inline-block;
+  line-height: 0;
+  flex-shrink: 0;
+}
