@@ -58,9 +58,16 @@ body {
   border-bottom: 1px solid rgba(255,255,255,0.08);
 }
 
+.logo-wrap {
+  position: relative;
+  display: inline-block;
+  line-height: 0;
+  margin-bottom: 18px;
+}
+
 .logo {
   width: 105px;
-  margin-bottom: 18px;
+  display: block;
   filter: drop-shadow(0 0 18px rgba(0,191,255,0.35));
 }
 
@@ -328,6 +335,7 @@ body {
   }
 }
 </style>
+<link rel="stylesheet" href="/assets/kip-outline.css?v=outline-20261220">
 </head>
 
 <body>
@@ -335,7 +343,7 @@ body {
 <div class="shop">
 
   <section class="hero">
-    <img class="logo" src="/logokip.png?v=brand-20261022" alt="KIP Logo">
+    <div class="logo-wrap" data-kip-outline><img class="logo" src="/logokip.png?v=brand-20261022" alt="KIP Logo"></div>
     <h1>KIP Merch Shop</h1>
     <p>Merch oficial KIP. Susține comunitatea și poartă stilul KIP în live, pe stradă și oriunde vrei să reprezinți brandul.</p>
   </section>
@@ -577,5 +585,6 @@ document.addEventListener("keydown", function(e) {
 </script>
 
 <script defer src="/_vercel/insights/script.js"></script>
+<script src="/assets/kip-outline.js?v=outline-20261220" defer></script>
 </body>
 </html>
