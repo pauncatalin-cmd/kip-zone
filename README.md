@@ -32,14 +32,14 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 1. Generează un seed lung și salvează-l undeva sigur. Serverul nu îl păstrează la commit.
 2. `POST /api/giveaway/draw` cu `Authorization: Bearer` secretul de admin și body `{"action":"commit","seed":"..."}`. Hash-ul apare pe pagină.
 3. La 20:00 așteaptă un minut, ca să intre ultimele mesaje, apoi `{"action":"freeze"}`.
-4. Pe live, `{"action":"reveal","seed":"..."}`. Deschide `/giveaway/extragere/`. Roata doar arată rezultatul.
+4. Pe live, `{"action":"reveal","seed":"..."}`. Deschide `/giveaway/extragere/`. Animația doar arată rezultatul.
 5. CSV-ul cu ID-urile interne este `GET /api/giveaway/export`. Nu îl publica.
 
 Aceiași pași se fac din `/giveaway/admin/`, fără PowerShell. Lipești `GIVEAWAY_ADMIN_SECRET` în câmpul de parolă. Rămâne în sessionStorage, doar în tab-ul curent, până la „Deconectare / Șterge parola”.
 
 Ban și unban: `POST /api/giveaway/ban` și `POST /api/giveaway/unban`, cu `{"platform":"tiktok","userId":"..."}`. Fă-le înainte de freeze.
 
-Clasamentul public este `GET /api/giveaway/leaderboard`. Nu conține ID-uri interne, sare peste conturile eliminate și arată primele 20 de locuri. Lista completă pentru roată, înainte de freeze, este `GET /api/giveaway/roster`: platformă, nume și număr de intrări, fără ID-uri interne. Poate sta în cache 15 secunde. După freeze, roata folosește lista înghețată.
+Clasamentul public este `GET /api/giveaway/leaderboard`. Nu conține ID-uri interne, sare peste conturile eliminate și arată primele 20 de locuri. Lista completă pentru extragere, înainte de freeze, este `GET /api/giveaway/roster`: platformă, nume și număr de intrări, fără ID-uri interne. Poate sta în cache 15 secunde. După freeze, pagina extragerii folosește lista înghețată.
 
 ## Teste
 

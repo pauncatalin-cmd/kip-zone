@@ -2,14 +2,16 @@
   const api = factory();
   if (typeof module === "object" && module.exports) module.exports = api;
   if (root) root.GiveawayWheelPage = api;
-  const hasWheel = typeof document !== "undefined" && document.getElementById && document.getElementById("gw-wheel");
-  if (hasWheel) api.start();
+  const hasScroll = typeof document !== "undefined" && document.getElementById && document.getElementById("gw-scroll");
+  if (hasScroll) api.start();
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   const LIVE_MS = 20000;
   const WAITING_NOTE = "Așteptăm extragerea din 24 decembrie, ora 20:00 (Europa/București).";
-  const OPEN_NOTE = "Lista live de acum, cu toți participanții eligibili. Felia e mai mare dacă ai mai multe intrări. Se actualizează singură cât timp înscrierile sunt deschise. Roata nu se învârte înainte de extragere.";
-  const IDLE_NOTE = "Lista live de acum, cu toți participanții eligibili. Felia e mai mare dacă ai mai multe intrări. Înscrierile nu sunt deschise acum. Roata nu se învârte înainte de extragere.";
-  const EMPTY_NOTE = "Lista live e goală momentan. Când intră lume, feliile apar aici și cresc odată cu intrările.";
+  const OPEN_NOTE = "Lista live de acum, cu toți participanții eligibili. Cine are mai multe intrări are mai multe șanse. Se actualizează singură cât timp înscrierile sunt deschise. Animația pornește doar la extragere.";
+  const IDLE_NOTE = "Lista live de acum, cu toți participanții eligibili. Cine are mai multe intrări are mai multe șanse. Înscrierile nu sunt deschise acum. Animația pornește doar la extragere.";
+  const EMPTY_NOTE = "Lista live e goală momentan. Când intră lume, numele apar aici.";
+  const SHOW_NOTE = "Animația e doar de spectacol. Numele de pe ecran e rezultatul.";
+  const RANK_LIMIT_SEARCH = 8;
 
   function livePeople(rosterData) {
     const rows = rosterData && Array.isArray(rosterData.roster) ? rosterData.roster : [];
@@ -57,8 +59,11 @@
   }
 
   function start() {
-  const canvas = document.getElementById("gw-wheel");
-  const note = document.getElementById("gw-wheel-note");
+  const canvas = document.getElementById("gw-scroll");
+  const fx = document.getElementById("gw-fx");
+  const stage = document.getElementById("gw-stage");
+  const kicker = document.getElementById("gw-stage-kicker");
+  const note = document.getElementById("gw-draw-note");
   const result = document.getElementById("gw-result");
   const alertEl = document.getElementById("gw-alert");
   const commitEl = document.getElementById("gw-commit");
@@ -66,11 +71,31 @@
   const checkEl = document.getElementById("gw-check");
   const seedEl = document.getElementById("gw-seed");
   const reel = document.getElementById("gw-reel");
-  const colors = ["#121614", "#12343a", "#2a2412", "#3a2218"];
+  const rankList = document.getElementById("gw-rank-list");
+  const rankSearch = document.getElementById("gw-rank-search");
+  const rankQuery = document.getElementById("gw-rank-q");
+  const rankStatus = document.getElementById("gw-rank-status");
+  const rankPeopleEl = document.getElementById("gw-rank-people");
+  const rankEntriesEl = document.getElementById("gw-rank-entries");
   let spinToken = 0;
   let pollTimer = 0;
   let ticking = false;
   let seen = false;
+  let ranked = [];
+  let rankFilter = "";
+  let viewState = {
+    items: [],
+    offset: 0,
+    locked: false,
+    spinning: false,
+    winner: null,
+  };
+  let particles = [];
+  let fxFrame = 0;
+
+  function scrollApi() {
+    return window.GiveawayScroll;
+  }
 
   function platformLabel(id) {
     if (id === "tiktok") return "TikTok";
@@ -80,6 +105,11 @@
 
   function setText(el, text) {
     if (el) el.textContent = text;
+  }
+
+  function formatNumber(value) {
+    if (value == null || Number.isNaN(Number(value))) return "–";
+    return new Intl.NumberFormat("ro-RO").format(value);
   }
 
   function showAlert(message) {
@@ -93,110 +123,239 @@
     reel.hidden = !text;
     reel.textContent = text || "";
     reel.classList.toggle("is-winner", Boolean(locked));
+    reel.classList.toggle("is-live", Boolean(text) && !locked);
   }
 
-  function fitCanvas() {
-    const css = Math.max(canvas.clientWidth || 640, 280);
+  function setKicker(text) {
+    setText(kicker, text);
+  }
+
+  function fitCanvas(target) {
+    if (!target) return { width: 0, height: 0, dpr: 1 };
+    const cssW = Math.max(target.clientWidth || 360, 260);
+    const cssH = Math.max(target.clientHeight || 420, 280);
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const px = Math.round(css * dpr);
-    if (canvas.width !== px || canvas.height !== px) {
-      canvas.width = px;
-      canvas.height = px;
+    const pxW = Math.round(cssW * dpr);
+    const pxH = Math.round(cssH * dpr);
+    if (target.width !== pxW || target.height !== pxH) {
+      target.width = pxW;
+      target.height = pxH;
     }
-    return px;
+    return { width: pxW, height: pxH, cssW: cssW, cssH: cssH, dpr: dpr };
   }
 
-  function paint(slices, highlight) {
-    const size = fitCanvas();
-    const ctx = canvas.getContext("2d");
-    const cx = size / 2;
-    const cy = size / 2;
-    const radius = size / 2 - 8;
-    ctx.clearRect(0, 0, size, size);
-    const list = slices && slices.length ? slices : [{ handle: "24 DEC", start: 0, end: Math.PI * 2, mid: Math.PI, arc: Math.PI * 2, label: true, winner: false, weight: 1 }];
-    for (let index = 0; index < list.length; index++) {
-      const slice = list[index];
-      const start = -Math.PI / 2 + slice.start;
-      const end = -Math.PI / 2 + slice.end;
-      ctx.beginPath();
-      ctx.moveTo(cx, cy);
-      ctx.arc(cx, cy, radius, start, end);
-      ctx.closePath();
-      ctx.fillStyle = highlight && slice.winner ? "#ffd34f" : colors[index % colors.length];
-      ctx.fill();
-    }
-    ctx.beginPath();
-    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-    ctx.strokeStyle = "#ffd34f55";
-    ctx.lineWidth = Math.max(2, size / 220);
-    ctx.stroke();
-    for (let index = 0; index < list.length; index++) {
-      const slice = list[index];
-      const wideEnough = slice.label || (highlight && slice.winner && slice.arc >= 0.22);
-      if (highlight && slice.winner && slice.arc < 0.08) {
-        ctx.save();
-        ctx.translate(cx, cy);
-        ctx.rotate(-Math.PI / 2 + slice.mid);
-        ctx.beginPath();
-        ctx.moveTo(0, 0);
-        ctx.lineTo(radius, 0);
-        ctx.strokeStyle = "#ffd34f";
-        ctx.lineWidth = Math.max(3, size / 140);
-        ctx.stroke();
-        ctx.restore();
-      }
-      if (!wideEnough) continue;
-      ctx.save();
-      ctx.translate(cx, cy);
-      ctx.rotate(-Math.PI / 2 + slice.mid);
-      ctx.textAlign = "right";
-      ctx.textBaseline = "middle";
-      ctx.fillStyle = highlight && slice.winner ? "#080a0b" : "#f6f3e9";
-      ctx.font = "600 " + Math.round(size / 42) + "px Barlow, Arial, sans-serif";
-      ctx.fillText(String(slice.handle).replace(/^@+/, "").slice(0, 14), radius - size / 18, 0);
-      ctx.restore();
-    }
-    ctx.beginPath();
-    ctx.arc(cx, cy, size * 0.09, 0, Math.PI * 2);
-    ctx.fillStyle = "#080a0b";
-    ctx.fill();
-    ctx.lineWidth = Math.max(3, size / 160);
-    ctx.strokeStyle = "#ffd34f";
-    ctx.stroke();
-    ctx.fillStyle = "#ffd34f";
-    ctx.font = "800 " + Math.round(size / 26) + "px 'Barlow Condensed', Impact, sans-serif";
+  function itemSize(cssH) {
+    return Math.max(54, Math.min(86, cssH / 6.4));
+  }
+
+  function drawName(ctx, person, x, y, size, alpha, highlight) {
+    const handle = "@" + String(person.handle || "").replace(/^@+/, "");
+    ctx.save();
+    ctx.globalAlpha = alpha;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText("GTA 6", cx, cy);
+    ctx.fillStyle = highlight ? "#ffe38a" : "#f6f3e9";
+    ctx.shadowColor = highlight ? "#ffd34f88" : "transparent";
+    ctx.shadowBlur = highlight ? 18 : 0;
+    ctx.font = (highlight ? "800 italic " : "700 italic ") + Math.round(size) + "px 'Barlow Condensed', Impact, sans-serif";
+    const maxWidth = ctx.canvas.width * 0.78;
+    let label = handle;
+    while (label.length > 3 && ctx.measureText(label).width > maxWidth) {
+      label = label.slice(0, -2) + "…";
+    }
+    ctx.fillText(label, x, y);
+    ctx.restore();
   }
 
-  function spinSlices(slices, winnerKey, onFrame, onDone) {
-    const wheel = window.GiveawayWheel;
-    const winner = slices.find((slice) => slice.key === winnerKey) || slices[0];
-    const token = ++spinToken;
-    const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    canvas.style.transition = "none";
-    canvas.style.willChange = "transform";
-    if (!winner || reduce) {
-      if (winner) canvas.style.transform = "rotate(" + wheel.landingRotation(winner.mid) + "rad)";
-      if (winner) onFrame(winner);
-      onDone();
+  function paint() {
+    if (!canvas) return;
+    const metrics = fitCanvas(canvas);
+    if (fx) fitCanvas(fx);
+    const ctx = canvas.getContext("2d");
+    const w = metrics.width;
+    const h = metrics.height;
+    ctx.clearRect(0, 0, w, h);
+    const items = viewState.items;
+    const size = itemSize(metrics.cssH) * metrics.dpr;
+    const cx = w / 2;
+    const cy = h / 2;
+    if (!items.length) {
+      ctx.fillStyle = "#ffd34f";
+      ctx.font = "800 italic " + Math.round(h / 11) + "px 'Barlow Condensed', Impact, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("GTA 6", cx, cy);
       return;
     }
-    const theta = wheel.landingRotation(winner.mid);
-    const duration = 6500;
+    const offset = viewState.offset;
+    const first = Math.floor(offset / size) - 4;
+    const last = Math.ceil(offset / size) + 4;
+    for (let index = first; index <= last; index++) {
+      if (index < 0 || index >= items.length) continue;
+      const y = cy + (index * size - offset);
+      const dist = Math.abs(y - cy) / size;
+      if (dist > 4.2) continue;
+      const alpha = viewState.locked ? Math.max(0.08, 0.42 - dist * 0.08) : Math.max(0.12, 1 - dist * 0.28);
+      const scale = Math.max(0.62, 1.08 - dist * 0.12);
+      const highlight = dist < 0.48;
+      drawName(
+        ctx,
+        items[index],
+        cx,
+        y,
+        (metrics.cssH / 15) * scale * metrics.dpr * (highlight ? 1.12 : 1),
+        highlight ? 1 : alpha,
+        highlight
+      );
+    }
+    const fade = ctx.createLinearGradient(0, 0, 0, h);
+    fade.addColorStop(0, "rgba(8,10,11,0.92)");
+    fade.addColorStop(0.18, "rgba(8,10,11,0)");
+    fade.addColorStop(0.82, "rgba(8,10,11,0)");
+    fade.addColorStop(1, "rgba(8,10,11,0.92)");
+    ctx.fillStyle = fade;
+    ctx.fillRect(0, 0, w, h);
+  }
+
+  function currentPerson() {
+    const items = viewState.items;
+    if (!items.length) return null;
+    const metrics = fitCanvas(canvas);
+    const size = itemSize(metrics.cssH) * metrics.dpr;
+    const index = scrollApi().indexAtOffset(viewState.offset, size, items.length);
+    return items[index] || null;
+  }
+
+  function idleReel(people) {
+    const api = scrollApi();
+    const reelData = api.buildReel(people, null, { loops: 1, random: api.mulberry32(20261224) });
+    viewState.items = reelData.items;
+    viewState.locked = false;
+    viewState.spinning = false;
+    viewState.winner = null;
+    const metrics = fitCanvas(canvas);
+    const size = itemSize(metrics.cssH) * metrics.dpr;
+    const mid = Math.max(0, Math.floor(reelData.items.length / 2));
+    viewState.offset = api.offsetForIndex(mid, size);
+    if (stage) {
+      stage.classList.remove("is-winner", "is-spinning");
+    }
+    setKicker(people.length ? "Lista eligibilă" : "Extragere");
+    showReel(people.length ? "GTA 6" : "GTA 6", false);
+    paint();
+  }
+
+  function stopFx() {
+    if (fxFrame) {
+      cancelAnimationFrame(fxFrame);
+      fxFrame = 0;
+    }
+    particles = [];
+    if (fx) {
+      const ctx = fx.getContext("2d");
+      ctx.clearRect(0, 0, fx.width, fx.height);
+    }
+  }
+
+  function spawnParticles() {
+    const metrics = fitCanvas(fx || canvas);
+    particles = [];
+    const count = 56;
+    for (let i = 0; i < count; i++) {
+      particles.push({
+        x: metrics.width * (0.18 + Math.random() * 0.64),
+        y: metrics.height * (0.38 + Math.random() * 0.18),
+        vx: (Math.random() - 0.5) * 2.4 * metrics.dpr,
+        vy: (-1.6 - Math.random() * 2.8) * metrics.dpr,
+        life: 1,
+        size: (1.4 + Math.random() * 2.8) * metrics.dpr,
+        hue: Math.random() > 0.25 ? "gold" : "cream",
+      });
+    }
+  }
+
+  function tickFx() {
+    if (!fx) return;
+    const ctx = fx.getContext("2d");
+    ctx.clearRect(0, 0, fx.width, fx.height);
+    let alive = false;
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      p.x += p.vx;
+      p.y += p.vy;
+      p.vy += 0.045 * (window.devicePixelRatio || 1);
+      p.life -= 0.012;
+      if (p.life <= 0) continue;
+      alive = true;
+      ctx.globalAlpha = Math.max(0, p.life);
+      ctx.fillStyle = p.hue === "gold" ? "#ffd34f" : "#f6f3e9";
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    if (alive) fxFrame = requestAnimationFrame(tickFx);
+    else fxFrame = 0;
+  }
+
+  function revealWinner(person) {
+    viewState.locked = true;
+    viewState.spinning = false;
+    viewState.winner = person;
+    if (stage) {
+      stage.classList.remove("is-spinning");
+      stage.classList.add("is-winner");
+    }
+    setKicker("Câștigător");
+    showReel("@" + String(person.handle || "").replace(/^@+/, ""), true);
+    paint();
+    const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!reduce) {
+      spawnParticles();
+      if (!fxFrame) fxFrame = requestAnimationFrame(tickFx);
+    }
+  }
+
+  function spinToWinner(people, winner, onFrame, onDone) {
+    const api = scrollApi();
+    const token = ++spinToken;
+    const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reelData = api.buildReel(people, winner, { loops: people.length > 80 ? 4 : 10 });
+    viewState.items = reelData.items;
+    viewState.winner = reelData.winner;
+    viewState.locked = false;
+    const metrics = fitCanvas(canvas);
+    const size = itemSize(metrics.cssH) * metrics.dpr;
+    const target = api.offsetForIndex(reelData.landIndex, size);
+    if (!reelData.winner || reduce) {
+      viewState.offset = target;
+      viewState.spinning = false;
+      if (reelData.winner) onFrame(reelData.winner);
+      onDone(reelData.winner);
+      return;
+    }
+    viewState.spinning = true;
+    viewState.offset = 0;
+    if (stage) {
+      stage.classList.remove("is-winner");
+      stage.classList.add("is-spinning");
+    }
+    setKicker("Se aleg numele");
+    const duration = 7600;
     const started = performance.now();
-    canvas.style.transform = "rotate(0rad)";
     function frame(now) {
       if (token !== spinToken) return;
       const t = Math.min(1, (now - started) / duration);
-      const eased = 1 - Math.pow(1 - t, 3);
-      const angle = theta * eased;
-      canvas.style.transform = "rotate(" + angle + "rad)";
-      const under = wheel.sliceAt(slices, wheel.pointerFromRotation(angle));
+      const eased = api.scrollEase(t);
+      viewState.offset = target * eased;
+      paint();
+      const under = currentPerson();
       if (under) onFrame(under);
       if (t < 1) requestAnimationFrame(frame);
-      else onDone();
+      else {
+        viewState.offset = target;
+        onDone(reelData.winner);
+      }
     }
     requestAnimationFrame(frame);
   }
@@ -217,31 +376,99 @@
     return "@" + person.handle + " · " + platformLabel(person.platform) + (count ? " · " + count + (count === 1 ? " intrare" : " intrări") : "");
   }
 
+  function renderRank() {
+    if (!rankList) return;
+    const api = scrollApi();
+    const filtered = ranked.filter((row) => api.matchesQuery(row, rankFilter));
+    rankList.replaceChildren();
+    if (rankPeopleEl) rankPeopleEl.textContent = formatNumber(ranked.length || null);
+    if (rankEntriesEl) {
+      const total = ranked.reduce((sum, row) => sum + row.entries, 0);
+      rankEntriesEl.textContent = formatNumber(ranked.length ? total : null);
+    }
+    if (rankSearch) rankSearch.hidden = ranked.length < RANK_LIMIT_SEARCH;
+    if (!ranked.length) {
+      if (rankStatus) rankStatus.textContent = "Încă nu există intrări.";
+      return;
+    }
+    if (!filtered.length) {
+      if (rankStatus) rankStatus.textContent = "Niciun nume pentru căutarea asta.";
+      return;
+    }
+    if (rankStatus) rankStatus.textContent = "";
+    const list = document.createElement("ol");
+    list.className = "gw-rank-rows";
+    filtered.forEach((row) => {
+      const item = document.createElement("li");
+      item.className = "gw-rank-row" + (row.rank <= 3 ? " is-top is-top-" + row.rank : "");
+      const place = document.createElement("span");
+      place.className = "gw-rank-place";
+      place.textContent = String(row.rank).padStart(2, "0");
+      const avatar = document.createElement("span");
+      avatar.className = "gw-rank-avatar";
+      if (row.picture) {
+        const img = document.createElement("img");
+        img.src = row.picture;
+        img.alt = "";
+        img.width = 40;
+        img.height = 40;
+        avatar.append(img);
+      } else {
+        avatar.textContent = String(row.handle || "?").replace(/^@+/, "").charAt(0).toUpperCase();
+      }
+      const who = document.createElement("span");
+      who.className = "gw-rank-who";
+      const name = document.createElement("b");
+      name.textContent = "@" + String(row.handle || "").replace(/^@+/, "");
+      who.append(name);
+      const meta = document.createElement("small");
+      const nick = String(row.displayName || "");
+      const bits = [platformLabel(row.platform)];
+      if (nick && nick.toLowerCase() !== String(row.handle || "").toLowerCase() && nick.toLowerCase() !== ("@" + row.handle).toLowerCase()) {
+        bits.push(nick);
+      }
+      meta.textContent = bits.join(" · ");
+      who.append(meta);
+      const stats = document.createElement("span");
+      stats.className = "gw-rank-stats";
+      const entries = document.createElement("strong");
+      entries.textContent = formatNumber(row.entries);
+      const chance = document.createElement("em");
+      chance.textContent = api.formatChance(row.chance);
+      stats.append(entries, chance);
+      item.append(place, avatar, who, stats);
+      list.append(item);
+    });
+    rankList.append(list);
+  }
+
+  function setRanked(people) {
+    ranked = scrollApi().rankPeople(people);
+    renderRank();
+  }
+
   function renderResult(data) {
     result.replaceChildren();
     const list = data && data.snapshot && data.snapshot.list;
     const winner = data && data.result && data.result.winner;
+    setRanked(list || []);
     if (!winner) {
       addRow("Câștigător", "Încă nu este extras.");
-      paint(window.GiveawayWheel.layoutSlices(list || [], ""), false);
-      showReel("", false);
+      idleReel(list || []);
+      showReel("GTA 6", false);
       if (list) setText(note, WAITING_NOTE);
       return;
     }
-    const slices = window.GiveawayWheel.layoutSlices(list || [], winner.key);
-    paint(slices, false);
-    showReel("", false);
-    spinSlices(slices, winner.key, (under) => {
-      showReel("@" + under.handle, false);
-    }, () => {
-      paint(slices, true);
-      showReel("@" + winner.handle, true);
-    });
-    addRow("Câștigător", personLine(winner, winner.entries));
+    addRow("Câștigător", personLine(winner, winner.entries || winner.weight));
     (data.result.reserves || []).forEach((reserve, index) => {
-      addRow("Rezerva " + (index + 1), personLine(reserve, reserve.entries));
+      addRow("Rezerva " + (index + 1), personLine(reserve, reserve.entries || reserve.weight));
     });
-    setText(note, "Roata e doar de spectacol. Numele de sub ea e rezultatul.");
+    setText(note, SHOW_NOTE);
+    spinToWinner(list || [], winner, (under) => {
+      showReel("@" + under.handle, false);
+    }, (landed) => {
+      revealWinner(landed || winner);
+    });
   }
 
   async function verify(data) {
@@ -290,8 +517,8 @@
   }
 
   function renderLive(view, rosterData) {
-    paint(window.GiveawayWheel.layoutSlices(view.people, ""), false);
-    showReel("", false);
+    idleReel(view.people);
+    setRanked(view.people);
     result.replaceChildren();
     addRow("Câștigător", "Încă nu este extras.");
     setText(note, liveNote(view, rosterData));
@@ -333,7 +560,8 @@
         showAlert("Rezultatul nu e gata încă. Revino pe 24 decembrie, la extragere.");
         setText(commitEl, "Încă nu e publicat.");
         setText(snapshotEl, "Încă nu e înghețată.");
-        paint([], false);
+        idleReel([]);
+        setRanked([]);
         result.replaceChildren();
         addRow("Câștigător", "Încă nu e extras.");
         return;
@@ -359,7 +587,7 @@
     } catch (error) {
       if (!seen) {
         showAlert("Extragerea nu poate fi citită acum. Reîncarcă pagina.");
-        paint([], false);
+        idleReel([]);
       }
       keepPolling = true;
     } finally {
@@ -369,9 +597,8 @@
     }
   }
 
-  function finishDemo(pack, drawn, slices) {
-    paint(slices, true);
-    showReel("@" + drawn.winner.handle, true);
+  function finishDemo(pack, drawn) {
+    revealWinner(drawn.winner);
     result.replaceChildren();
     addRow("Câștigător", personLine(drawn.winner, drawn.winner.weight));
     drawn.reservePicks.forEach((reserve, index) => {
@@ -406,7 +633,7 @@
     setText(snapshotEl, pack.snapshotHash);
     setText(seedEl, pinned ? pinned : "Un seed nou la fiecare pornire.");
     setText(note, pack.participants > 40
-      ? "Simulare cu " + pack.participants + " nume de test. Felia e mai mare dacă ai mai multe intrări. Numele lungi apar sub săgeată."
+      ? "Simulare cu " + pack.participants + " nume de test. Cine are mai multe intrări are mai multe șanse."
       : "Simulare cu nume de test. La fiecare pornire iese alt câștigător.");
     if (pinned) setText(note, "Simulare. Adresa reia același rezultat.");
     result.replaceChildren();
@@ -414,26 +641,24 @@
     const query = demo.demoQuery(window.location.search);
     const back = document.querySelector('a.back[href="/giveaway/"], a.back[href^="/giveaway/?"]');
     if (back) back.href = "/giveaway/?" + query;
-    const slices = window.GiveawayWheel.layoutSlices(pack.list, "");
-    paint(slices, false);
-    showReel("", false);
+    idleReel(pack.list);
+    setRanked(pack.list);
     const button = document.getElementById("gw-demo-start");
     if (!button) return;
     button.addEventListener("click", async () => {
       if (button.disabled) return;
       button.disabled = true;
+      stopFx();
       const seed = pinned || demo.randomSeed();
       const drawn = await demo.drawWith(window.GiveawayDraw, pack, seed);
-      const marked = window.GiveawayWheel.layoutSlices(pack.list, drawn.winner.key);
       setText(commitEl, drawn.commitHash);
       setText(seedEl, drawn.seed);
-      setText(note, "Se învârte. Cine are mai multe intrări are o felie mai mare.");
-      paint(marked, false);
-      showReel("@" + marked[0].handle, false);
-      spinSlices(marked, drawn.winner.key, (under) => {
+      setText(note, "Numele trec pe ecran. Câștigătorul e deja ales de tragerea de test.");
+      showReel("", false);
+      spinToWinner(pack.list, drawn.winner, (under) => {
         showReel("@" + under.handle, false);
       }, () => {
-        finishDemo(pack, drawn, marked);
+        finishDemo(pack, drawn);
         button.disabled = false;
         button.textContent = pinned ? "Repetă același rezultat" : "Pornește din nou";
       });
@@ -441,7 +666,21 @@
   }
 
     function boot() {
-      paint([], false);
+      idleReel([]);
+      window.addEventListener("resize", () => {
+        paint();
+      });
+      if (rankQuery) {
+        rankQuery.addEventListener("input", () => {
+          rankFilter = rankQuery.value || "";
+          renderRank();
+        });
+      }
+      if (rankSearch) {
+        rankSearch.addEventListener("submit", (event) => {
+          event.preventDefault();
+        });
+      }
       if (window.GiveawayDemo && window.GiveawayDemo.isDemo(window.location.search)) {
         runDemo();
         return;
@@ -459,6 +698,7 @@
     OPEN_NOTE: OPEN_NOTE,
     IDLE_NOTE: IDLE_NOTE,
     EMPTY_NOTE: EMPTY_NOTE,
+    SHOW_NOTE: SHOW_NOTE,
     plan: plan,
     livePeople: livePeople,
     liveNote: liveNote,
