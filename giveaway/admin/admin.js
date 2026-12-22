@@ -402,7 +402,7 @@
         }
         postAction(ENDPOINTS.draw, drawPayload("reveal", seed), statusEl, (data) => {
           const who = data && data.result && data.result.winner ? " " + personText(data.result.winner) + "." : "";
-          setStatus(statusEl, "Câștigătorul a fost extras." + who + " Deschide roata live ca să vezi extragerea.", "ok");
+          setStatus(statusEl, "Câștigătorul a fost extras." + who + " Deschide pagina extragerii ca să vezi rezultatul.", "ok");
         });
       });
     }

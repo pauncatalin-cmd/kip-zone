@@ -27,22 +27,27 @@
 <link rel="icon" href="/assets/favicon-32.png?v=brand-20261116" type="image/png" sizes="32x32">
 <link rel="icon" href="/assets/favicon-16.png?v=brand-20261116" type="image/png" sizes="16x16">
 <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png?v=brand-20261116">
-<link rel="stylesheet" href="/style.css?v=gta6-demo-20261125">
+<link rel="stylesheet" href="/style.css?v=gta6-scroll-20261222">
 </head>
 <body>
 <a class="skip" href="#main">Sari la conținut</a>
 <main id="main" class="subpage">
   <div class="backdrop" aria-hidden="true"><div class="grid"></div></div>
-  <div class="wrap">
+  <div class="wrap wrap-draw">
     <a class="back" href="/giveaway/">← Giveaway</a>
     <p class="eyebrow"><span class="status-light"></span> 24 decembrie · 20:00</p>
     <h1>Extragere GTA 6</h1>
-    <p class="lede">Premiul e un voucher de 100 €, la alegere: PlayStation Store, Xbox, Steam sau Amazon. Nu se dă în bani. Roata e doar de spectacol. Câștigătorul se alege la întâmplare, în live. Cine are mai multe intrări are mai multe șanse. Trebuie să fii pe live: după anunț ai 3 minute să scrii în chat, de pe contul câștigător. Altfel trece la rezervă, care are și ea 3 minute.</p>
+    <p class="lede">Premiul e un voucher de 100 €, la alegere: PlayStation Store, Xbox, Steam sau Amazon. Nu se dă în bani. Animația e doar de spectacol. Câștigătorul se alege la întâmplare, în live. Cine are mai multe intrări are mai multe șanse. Trebuie să fii pe live: după anunț ai 3 minute să scrii în chat, de pe contul câștigător. Altfel trece la rezervă, care are și ea 3 minute.</p>
+    <p class="lede gw-fair">Intrare gratuită. Cadourile nu dau șanse în plus.</p>
     <p id="gw-alert" class="gw-alert" hidden>Rezultatul nu e gata încă. Revino pe 24 decembrie, la extragere.</p>
-    <div class="gw-stage">
-      <div class="gw-pointer" aria-hidden="true"></div>
-      <canvas id="gw-wheel" class="gw-wheel" width="640" height="640">Roata extragerii</canvas>
-      <p id="gw-reel" class="gw-reel" hidden></p>
+    <div class="gw-stage" id="gw-stage">
+      <div class="gw-stage-aura" aria-hidden="true"></div>
+      <div class="gw-stage-sheen" aria-hidden="true"></div>
+      <p class="gw-stage-kicker" id="gw-stage-kicker">Lista eligibilă</p>
+      <canvas id="gw-scroll" class="gw-scroll" width="720" height="860">Numele participanților</canvas>
+      <canvas id="gw-fx" class="gw-fx" width="720" height="860" aria-hidden="true"></canvas>
+      <div class="gw-focus" aria-hidden="true"></div>
+      <p id="gw-reel" class="gw-reel">GTA 6</p>
     </div>
     <div class="hardware" id="gw-demo-totals" hidden>
       <div><span>Participanți</span><strong id="gw-demo-people">–</strong></div>
@@ -52,9 +57,26 @@
     <p class="gw-demo-actions" id="gw-demo-actions" hidden>
       <button class="btn" id="gw-demo-start" type="button">Pornește simularea</button>
     </p>
-    <p id="gw-wheel-note" class="lede">Așteptăm extragerea din 24 decembrie, ora 20:00 (Europa/București).</p>
+    <p id="gw-draw-note" class="lede">Așteptăm extragerea din 24 decembrie, ora 20:00 (Europa/București).</p>
     <h2>Rezultat</h2>
     <div id="gw-result" class="specs" aria-live="polite"></div>
+
+    <section class="gw-rank" id="gw-rank" aria-labelledby="gw-rank-title">
+      <h2 id="gw-rank-title">Clasament</h2>
+      <p class="lede">Cine are cele mai multe intrări. Mai multe intrări înseamnă mai multe șanse. Lista se actualizează singură cât timp înscrierile sunt deschise.</p>
+      <div class="hardware gw-rank-totals" id="gw-rank-totals">
+        <div><span>Participanți</span><strong id="gw-rank-people">–</strong></div>
+        <div><span>Intrări</span><strong id="gw-rank-entries">–</strong></div>
+        <div><span>Șanse</span><strong>după intrări</strong></div>
+      </div>
+      <form id="gw-rank-search" class="gw-search" role="search" hidden>
+        <label class="sr-only" for="gw-rank-q">Caută în clasament</label>
+        <input id="gw-rank-q" name="q" type="search" maxlength="40" placeholder="Caută un nume" autocomplete="off" enterkeyhint="search">
+      </form>
+      <p id="gw-rank-status" class="gw-status" role="status"></p>
+      <div id="gw-rank-list" class="gw-rank-list"></div>
+    </section>
+
     <details class="gw-tech">
       <summary>Detalii tehnice</summary>
       <p class="lede">Doar dacă vrei să refaci tragerea. Nu trebuie să citești asta ca să intri.</p>
@@ -70,10 +92,10 @@
     <p class="fineprint">© 2026 KIP. Gaming. Comunitate. Energie.</p>
   </div>
 </main>
-<script defer src="/giveaway/draw-math.js?v=gta6-wheel-20261125"></script>
-<script defer src="/giveaway/wheel-layout.js?v=gta6-wheel-20261125"></script>
-<script defer src="/giveaway/demo.js?v=gta6-wheel-20261125"></script>
-<script defer src="/giveaway/extragere/wheel.js?v=gta6-live-20261130"></script>
+<script defer src="/giveaway/draw-math.js?v=gta6-scroll-20261222"></script>
+<script defer src="/giveaway/scroll-layout.js?v=gta6-scroll-20261222"></script>
+<script defer src="/giveaway/demo.js?v=gta6-scroll-20261222"></script>
+<script defer src="/giveaway/extragere/wheel.js?v=gta6-scroll-20261222"></script>
 <script defer src="/_vercel/insights/script.js"></script>
 </body>
 </html>

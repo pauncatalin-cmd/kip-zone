@@ -6,6 +6,7 @@ const path = require("path");
 const draw = require("../giveaway/draw-math");
 const demo = require("../giveaway/demo");
 const wheel = require("../giveaway/wheel-layout");
+const scroll = require("../giveaway/scroll-layout");
 const wheelPage = require("../giveaway/extragere/wheel");
 const adminPage = require("../giveaway/admin/admin");
 const { createMemoryRedis, createUpstashRedis, redisFromEnv } = require("../api/_lib/redis");
@@ -538,6 +539,13 @@ test("pages stay on the site theme and out of the homepage", () => {
   assert.match(page, /id="gw-search"/);
   assert.match(page, /Clasament/);
   assert.match(page, /15000|15 secunde/);
+  assert.match(page, /Animația de pe pagina extragerii are rol de prezentare/);
+  assert.doesNotMatch(page, /[Rr]oat[aă]/);
+  assert.match(wheel, /id="gw-scroll"/);
+  assert.match(wheel, /Intrare gratuită\. Cadourile nu dau șanse în plus\./);
+  assert.match(wheel, /Animația e doar de spectacol/);
+  assert.match(wheel, /id="gw-rank-list"/);
+  assert.doesNotMatch(wheel, /gw-wheel|gw-pointer|[Rr]oat[aă]/);
   assert.equal(fs.readFileSync("index.html", "utf8").includes("/giveaway/admin"), false);
   assert.equal(fs.readFileSync("sitemap.xml", "utf8").includes("giveaway"), false);
   const config = JSON.parse(fs.readFileSync("vercel.json", "utf8"));
@@ -657,8 +665,9 @@ test("wheel uses the live roster until reveal and does not spin early", () => {
   const slices = wheel.layoutSlices(live.people, "");
   assert.ok(Math.abs(slices[0].arc / slices[1].arc - 2) < 1e-9);
   assert.match(wheelPage.liveNote(live, roster), /Lista live/);
-  assert.match(wheelPage.OPEN_NOTE, /nu se învârte/);
+  assert.match(wheelPage.OPEN_NOTE, /doar la extragere/);
   assert.match(wheelPage.OPEN_NOTE, /mai multe intrări/);
+  assert.doesNotMatch(wheelPage.OPEN_NOTE, /[Rr]oat|felie|învârte/);
   const idleRoster = Object.assign({}, roster, { open: false });
   const idle = wheelPage.plan(draw, idleRoster);
   assert.equal(idle.mode, "live");
@@ -688,7 +697,35 @@ test("wheel uses the live roster until reveal and does not spin early", () => {
   const source = fs.readFileSync(path.join("giveaway", "extragere", "wheel.js"), "utf8");
   assert.match(source, /\/api\/giveaway\/roster/);
   const renderLive = source.slice(source.indexOf("function renderLive"), source.indexOf("async function readJson"));
+  assert.equal(renderLive.includes("spinToWinner"), false);
   assert.equal(renderLive.includes("spinSlices"), false);
+});
+
+test("name scroll lands on the chosen winner and clasament ranks by entries", () => {
+  const people = [
+    { key: "a", platform: "tiktok", handle: "ana", displayName: "Ana", weight: 1 },
+    { key: "b", platform: "youtube", handle: "bogdan", displayName: "Bogdan", entries: 3 },
+    { key: "c", platform: "tiktok", handle: "cara", displayName: "Cara", weight: 2 },
+  ];
+  const ranked = scroll.rankPeople(people);
+  assert.deepEqual(ranked.map((row) => row.handle), ["bogdan", "cara", "ana"]);
+  assert.equal(ranked[0].rank, 1);
+  assert.equal(ranked[0].entries, 3);
+  assert.ok(Math.abs(ranked[0].chance - 0.5) < 1e-9);
+  assert.equal(scroll.formatChance(0.5).includes("%"), true);
+  assert.equal(scroll.matchesQuery(ranked[0], "bog"), true);
+  assert.equal(scroll.matchesQuery(ranked[0], "zzz"), false);
+  const reel = scroll.buildReel(people, { key: "c", handle: "cara" }, { loops: 6, random: scroll.mulberry32(7) });
+  assert.equal(reel.winner.key, "c");
+  assert.equal(reel.items[reel.landIndex].key, "c");
+  assert.equal(reel.items[reel.landIndex].handle, "cara");
+  const again = scroll.buildReel(people, "c", { loops: 6, random: scroll.mulberry32(7) });
+  assert.equal(again.items[again.landIndex].key, "c");
+  assert.equal(scroll.pictureOf({ avatarUrl: "https://example.com/a.png" }), "https://example.com/a.png");
+  assert.equal(scroll.pictureOf({ handle: "ana" }), "");
+  assert.equal(scroll.scrollEase(0), 0);
+  assert.equal(scroll.scrollEase(1), 1);
+  assert.ok(scroll.scrollEase(0.5) > 0.5);
 });
 
 test("admin page stays private and off the public site", () => {
