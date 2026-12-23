@@ -982,6 +982,128 @@ button:focus-visible {
   outline-offset: 3px;
 }
 
+.gw-claim {
+  margin: 22px 0 0;
+  padding: 18px 16px 16px;
+  border: 1px solid #ffd34f45;
+  background: #121614cc;
+}
+
+.gw-claim[hidden] { display: none; }
+
+.gw-claim h2 { margin-top: 0; }
+
+.gw-claim-who {
+  margin: 10px 0 0;
+  color: var(--gold);
+  font: 700 18px/1.3 'Barlow Condensed', 'Arial Narrow', sans-serif;
+  letter-spacing: 0.04em;
+}
+
+.gw-claim-timer {
+  margin: 12px 0 0;
+  color: var(--gold);
+  font: 800 italic clamp(56px, 14vw, 92px)/0.9 'Barlow Condensed', Impact, sans-serif;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+}
+
+.gw-claim-timer[hidden] { display: none; }
+
+.gw-claim-state {
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 16px;
+}
+
+.gw-claim-state[hidden] { display: none; }
+
+.gw-claim-state.is-expired {
+  color: #ff8d8d;
+  font: 800 italic 28px/1.1 'Barlow Condensed', Impact, sans-serif;
+}
+
+.gw-claim-ok {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 14px 0 0;
+  color: #3ee07a;
+}
+
+.gw-claim-ok[hidden] { display: none; }
+
+.gw-claim-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  border: 3px solid #3ee07a;
+  border-radius: 50%;
+  color: #3ee07a;
+  font: 800 42px/1 Barlow, Arial, sans-serif;
+}
+
+.gw-claim-ok strong {
+  font: 800 italic clamp(26px, 6vw, 36px)/1 'Barlow Condensed', Impact, sans-serif;
+}
+
+.gw-claim-quote {
+  margin: 14px 0 0;
+  padding: 14px 16px;
+  border-left: 4px solid #3ee07a;
+  background: #0d1a12;
+  color: #f6f3e9;
+  font: 700 22px/1.35 Barlow, Arial, sans-serif;
+}
+
+.gw-claim-quote[hidden] { display: none; }
+
+.gw-live-admin { margin-top: 8px; }
+
+.gw-live-draw { margin: 18px 0 0; }
+
+.gw-live-btn {
+  width: 100%;
+  min-height: 72px;
+  font-size: 22px;
+  letter-spacing: 0.04em;
+}
+
+.gw-claim-history {
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gw-claim-history li {
+  padding: 6px 0;
+  color: #ff8d8d;
+  text-decoration: line-through;
+}
+
+.gw-claim-log {
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gw-claim-log li {
+  display: grid;
+  grid-template-columns: 5.6em 1fr;
+  gap: 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+  color: var(--text);
+}
+
+.gw-claim-log time {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+}
+
 .gw-demo-actions { margin: 12px 0 0; }
 
 .gw-demo-actions[hidden],
@@ -1012,6 +1134,8 @@ button:focus-visible {
   .gw-search .btn,
   .gw-search select,
   .gw-actions .btn { width: 100%; }
+
+  .gw-live-btn { min-height: 80px; font-size: 24px; }
 }
 
 .kip-emblem-wrap {
