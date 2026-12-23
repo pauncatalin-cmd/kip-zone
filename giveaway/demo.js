@@ -71,7 +71,62 @@
     out.set("demo", "1");
     if (params.get("n")) out.set("n", params.get("n"));
     if (params.get("seed")) out.set("seed", params.get("seed"));
+    if (params.get("claim")) out.set("claim", params.get("claim"));
     return out.toString();
+  }
+
+  function demoClaimMode(search) {
+    if (!isDemo(search)) return "";
+    return paramsFrom(search).get("claim") === "expire" ? "expire" : "reply";
+  }
+
+  function demoBanner(search) {
+    if (demoClaimMode(search) === "expire") {
+      return BANNER + " · timer accelerat";
+    }
+    return BANNER;
+  }
+
+  const CLAIM_MS = 180000;
+  const REPLY_MS = 8000;
+  const EXPIRE_WALL_MS = 15000;
+  const HOLD_MS = 2000;
+  const DEMO_REPLY = "Sunt aici! Mersi mult KipZone 🎉";
+
+  function claimPerson(person, round) {
+    return {
+      round: round,
+      role: round <= 0 ? "winner" : "reserve",
+      reserveIndex: round <= 0 ? 0 : round,
+      platform: person.platform,
+      handle: person.handle,
+      displayName: person.displayName || person.handle,
+    };
+  }
+
+  function claimView(person, round, startedMs, nowMs, extra) {
+    const endsMs = startedMs + CLAIM_MS;
+    const status = extra && extra.status ? extra.status : "waiting";
+    return {
+      ok: true,
+      revealed: true,
+      nowMs: nowMs,
+      durationMs: CLAIM_MS,
+      phase: status,
+      claim: Object.assign(claimPerson(person, round), {
+        status: status,
+        startedAt: new Date(startedMs).toISOString(),
+        startedMs: startedMs,
+        endsAt: new Date(endsMs).toISOString(),
+        endsMs: endsMs,
+        durationMs: CLAIM_MS,
+        remainingMs: status === "waiting" ? Math.max(0, endsMs - nowMs) : 0,
+        messages: extra && extra.messages ? extra.messages : [],
+        confirmedAt: extra && extra.confirmedAt ? extra.confirmedAt : null,
+        confirmedText: extra && extra.confirmedText ? extra.confirmedText : null,
+        history: extra && extra.history ? extra.history : [],
+      }),
+    };
   }
 
   function randomSeed() {
@@ -169,6 +224,14 @@
     demoCount: demoCount,
     demoSeed: demoSeed,
     demoQuery: demoQuery,
+    demoClaimMode: demoClaimMode,
+    demoBanner: demoBanner,
+    CLAIM_MS: CLAIM_MS,
+    REPLY_MS: REPLY_MS,
+    EXPIRE_WALL_MS: EXPIRE_WALL_MS,
+    HOLD_MS: HOLD_MS,
+    DEMO_REPLY: DEMO_REPLY,
+    claimView: claimView,
     randomSeed: randomSeed,
     generatedRoster: generatedRoster,
     prepare: prepare,
