@@ -11,6 +11,7 @@
   const ENDPOINTS = {
     stats: "/api/giveaway/stats",
     draw: "/api/giveaway/draw",
+    claim: "/api/giveaway/claim",
     ban: "/api/giveaway/ban",
     unban: "/api/giveaway/unban",
     export: "/api/giveaway/export",
@@ -18,6 +19,9 @@
   const CONFIRM = {
     freeze: "Îngheți lista de înscrieri? După freeze nu mai intră mesaje noi. Serverul acceptă freeze-ul începând cu 24 decembrie 2026, ora 20:00, Europa/București (19:00 în Germania).",
     reveal: "Extragi câștigătorul cu seed-ul introdus? Rezultatul devine public și nu se mai poate schimba.",
+    announce: "Anunți câștigătorul și pornești cele 3 minute? Toți spectatorii vor vedea aceeași numărătoare.",
+    next: "Treci la rezerva următoare și pornești din nou cele 3 minute?",
+    live: "Extragi câștigătorul acum? Lista se închide și pornesc cele 3 minute.",
   };
 
   function randomSeedHex() {
@@ -102,6 +106,23 @@
     return bits.join(" · ");
   }
 
+  function formatRemain(ms) {
+    const total = Math.max(0, Math.ceil(Number(ms) / 1000));
+    const minutes = Math.floor(total / 60);
+    const seconds = total % 60;
+    return minutes + ":" + String(seconds).padStart(2, "0");
+  }
+
+  function claimPhase(claimData) {
+    if (!claimData || claimData.ok === false) return "Necunoscută";
+    if (!claimData.revealed) return "Înainte de extragere";
+    if (!claimData.claim) return "Așteaptă anunțul";
+    if (claimData.claim.status === "confirmed") return "A răspuns în chat";
+    if (claimData.claim.status === "expired") return "Timpul a expirat";
+    if (claimData.claim.status === "exhausted") return "Nu mai sunt rezerve";
+    return "Așteaptă răspunsul";
+  }
+
   function winnerLine(draw) {
     const result = draw && draw.result;
     if (!result || !result.winner) return "Încă nu e extras.";
@@ -120,6 +141,10 @@
     const view = doc.defaultView || globalThis;
     let pending = 0;
     let generation = 0;
+    let claimPoll = 0;
+    let claimTick = 0;
+    let claimView = null;
+    let clockOffset = 0;
 
     function $(id) {
       return doc.getElementById(id);
@@ -149,7 +174,7 @@
     }
 
     function setBusy(busy) {
-      ["admin-refresh", "admin-commit-btn", "admin-freeze", "admin-reveal", "admin-ban", "admin-unban", "admin-export"].forEach((id) => {
+      ["admin-refresh", "admin-commit-btn", "admin-freeze", "admin-reveal", "admin-ban", "admin-unban", "admin-export", "admin-claim-announce", "admin-claim-next", "admin-claim-confirm", "admin-live-draw"].forEach((id) => {
         const button = $(id);
         if (button) button.disabled = busy;
       });
@@ -160,9 +185,22 @@
       setBusy(true);
     }
 
+    function syncLiveButton(revealed) {
+      const liveBtn = $("admin-live-draw");
+      if (!liveBtn) return;
+      if (revealed) {
+        liveBtn.disabled = true;
+        liveBtn.textContent = "Câștigătorul e extras";
+      }
+    }
+
     function end() {
       pending = Math.max(0, pending - 1);
       setBusy(pending > 0);
+      if (pending === 0 && claimView) renderClaim(claimView);
+      if (pending === 0 && $("admin-phase") && $("admin-phase").textContent === "Câștigător extras") {
+        syncLiveButton(true);
+      }
     }
 
     function showPanel(on) {
@@ -196,6 +234,75 @@
       if (commit) commit.textContent = described.commitHash || "Încă nu e publicat.";
       if (snapshot) snapshot.textContent = described.snapshotHash || "Lista nu e înghețată.";
       if (winner) winner.textContent = winnerLine(draw);
+      syncLiveButton(described.revealed);
+    }
+
+    function remainingOf(claim) {
+      if (!claim || claim.status !== "waiting") return 0;
+      return Math.max(0, Number(claim.endsMs) - (Date.now() + clockOffset));
+    }
+
+    function renderClaim(data, syncClock) {
+      claimView = data;
+      if (syncClock && data && typeof data.nowMs === "number") clockOffset = data.nowMs - Date.now();
+      const phase = $("admin-claim-phase");
+      const who = $("admin-claim-who");
+      const timer = $("admin-claim-timer");
+      const reply = $("admin-claim-reply");
+      const announce = $("admin-claim-announce");
+      const next = $("admin-claim-next");
+      const confirm = $("admin-claim-confirm");
+      const exhausted = $("admin-claim-exhausted");
+      if (phase) phase.textContent = claimPhase(data);
+      if (exhausted) exhausted.hidden = !(data && data.claim && data.claim.status === "exhausted");
+      if (!data || !data.claim) {
+        if (who) who.textContent = data && data.revealed ? "Se anunță câștigătorul…" : "–";
+        if (timer) timer.textContent = "–";
+        if (reply) reply.textContent = "–";
+        if (announce) announce.disabled = !(data && data.revealed);
+        if (next) next.disabled = true;
+        if (confirm) confirm.disabled = true;
+        return;
+      }
+      const claim = data.claim;
+      if (who) who.textContent = personText(claim);
+      if (timer) timer.textContent = claim.status === "waiting" ? formatRemain(remainingOf(claim)) : (claim.status === "expired" ? "0:00" : "Oprit");
+      if (reply) reply.textContent = claim.confirmedText || (claim.messages && claim.messages.length ? claim.messages[claim.messages.length - 1].text : "Încă nu a scris.");
+      if (announce) announce.disabled = true;
+      if (next) next.disabled = !(data.canAdvance && data.hasNext);
+      if (confirm) confirm.disabled = !data.canConfirm;
+    }
+
+    function stopClaimWatch() {
+      if (claimPoll) {
+        view.clearTimeout(claimPoll);
+        claimPoll = 0;
+      }
+      if (claimTick) {
+        view.clearInterval(claimTick);
+        claimTick = 0;
+      }
+    }
+
+    async function watchClaim() {
+      const secret = readSecret();
+      if (!secret) {
+        stopClaimWatch();
+        return;
+      }
+      try {
+        const result = await requestJson(ENDPOINTS.claim, secret);
+        if (readSecret() !== secret) return;
+        if (result.data) renderClaim(result.data, true);
+      } catch (error) {
+        /* Keep the last claim on screen. */
+      }
+      if (!claimTick) {
+        claimTick = view.setInterval(() => {
+          if (claimView) renderClaim(claimView);
+        }, 250);
+      }
+      claimPoll = view.setTimeout(watchClaim, 1000);
     }
 
     async function requestJson(url, secret, options) {
@@ -231,7 +338,10 @@
         const drawResult = await requestJson(ENDPOINTS.draw, secret);
         if (ticket !== generation || readSecret() !== secret) return;
         render(statsResult.data, drawResult.data);
-        const failed = [statsResult, drawResult].find((item) => !item.response.ok || !item.data || item.data.ok === false);
+        const claimResult = await requestJson(ENDPOINTS.claim, secret);
+        if (ticket !== generation || readSecret() !== secret) return;
+        renderClaim(claimResult.data, true);
+        const failed = [statsResult, drawResult, claimResult].find((item) => !item.response.ok || !item.data || item.data.ok === false);
         if (failed) {
           setStatus(note, failureText(failed.response, failed.data, "Nu pot citi situația. Încearcă din nou."), "error");
         } else {
@@ -295,6 +405,7 @@
         showPanel(true);
         setStatus($("admin-auth-status"), "Parola e salvată în acest tab. Nu e scrisă în pagină.", "ok");
         refresh();
+        watchClaim();
       });
     }
 
@@ -310,12 +421,26 @@
           /* Still hide the tools if storage is already blocked. */
         }
         showPanel(false);
+        stopClaimWatch();
         setStatus($("admin-auth-status"), "Parola a fost ștearsă din acest tab.", "ok");
       });
     }
 
     const refreshButton = $("admin-refresh");
     if (refreshButton) refreshButton.addEventListener("click", refresh);
+
+    const liveDraw = $("admin-live-draw");
+    if (liveDraw) {
+      liveDraw.addEventListener("click", () => {
+        const statusEl = $("admin-live-status");
+        if (liveDraw.disabled) return;
+        postAction(ENDPOINTS.draw, drawPayload("live"), statusEl, (data) => {
+          const who = data && data.result && data.result.winner ? " " + personText(data.result.winner) + "." : "";
+          const again = data && data.status === "already_drawn";
+          setStatus(statusEl, (again ? "Câștigătorul era deja extras." : "Câștigătorul a fost extras.") + who + " Cele 3 minute au pornit.", "ok");
+        });
+      });
+    }
 
     const generate = $("admin-seed-generate");
     if (generate) {
@@ -427,6 +552,49 @@
       });
     }
 
+    const announceClaim = $("admin-claim-announce");
+    if (announceClaim) {
+      announceClaim.addEventListener("click", () => {
+        const statusEl = $("admin-claim-status");
+        if (!view.confirm(CONFIRM.announce)) {
+          setStatus(statusEl, "Ai anulat anunțul.", "");
+          return;
+        }
+        postAction(ENDPOINTS.claim, { action: "announce" }, statusEl, () => {
+          setStatus(statusEl, "Câștigătorul a fost anunțat. Cele 3 minute au pornit.", "ok");
+        });
+      });
+    }
+
+    const nextClaim = $("admin-claim-next");
+    if (nextClaim) {
+      nextClaim.addEventListener("click", () => {
+        const statusEl = $("admin-claim-status");
+        if (!view.confirm(CONFIRM.next)) {
+          setStatus(statusEl, "Ai anulat trecerea la rezervă.", "");
+          return;
+        }
+        postAction(ENDPOINTS.claim, { action: "next", round: claimView && claimView.claim ? claimView.claim.round : 0 }, statusEl, () => {
+          setStatus(statusEl, "Rezerva a fost anunțată. Cele 3 minute au pornit din nou.", "ok");
+        });
+      });
+    }
+
+    const confirmClaim = $("admin-claim-confirm");
+    if (confirmClaim) {
+      confirmClaim.addEventListener("click", () => {
+        const statusEl = $("admin-claim-status");
+        const text = trimmed("admin-claim-text");
+        if (!text) {
+          setStatus(statusEl, "Scrie mesajul văzut în chat.", "error");
+          return;
+        }
+        postAction(ENDPOINTS.claim, { action: "confirm", text: text }, statusEl, () => {
+          setStatus(statusEl, "Răspunsul a fost confirmat.", "ok");
+        });
+      });
+    }
+
     const ban = $("admin-ban");
     if (ban) ban.addEventListener("click", () => banClick(true));
     const unban = $("admin-unban");
@@ -482,6 +650,7 @@
       showPanel(true);
       setStatus($("admin-auth-status"), "Parola e deja în acest tab.", "ok");
       refresh();
+      watchClaim();
     } else {
       showPanel(false);
       setStatus($("admin-auth-status"), "Lipește GIVEAWAY_ADMIN_SECRET, apoi salveaz-o.", "");
@@ -502,6 +671,8 @@
     personText: personText,
     winnerLine: winnerLine,
     formatCount: formatCount,
+    formatRemain: formatRemain,
+    claimPhase: claimPhase,
     mount: mount,
   };
 });

@@ -1,4 +1,14 @@
 {
+  "rewrites": [
+    {
+      "source": "/api/giveaway/claim",
+      "destination": "/api/giveaway/draw?claim=1"
+    },
+    {
+      "source": "/api/giveaway/claim-chat",
+      "destination": "/api/giveaway/entry?claim=1"
+    }
+  ],
   "headers": [
     {
       "source": "/(.*)",

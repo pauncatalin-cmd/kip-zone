@@ -12,8 +12,8 @@ Creează-le în Project → Settings → Environment Variables, pentru Productio
 | --- | --- | --- |
 | `UPSTASH_REDIS_REST_URL` sau `KV_REST_API_URL` | Vercel | URL-ul REST al bazei Upstash, cu `https://` |
 | `UPSTASH_REDIS_REST_TOKEN` sau `KV_REST_API_TOKEN` | Vercel | Tokenul REST Upstash |
-| `GIVEAWAY_INGEST_SECRET` | Vercel și `.env` de pe PC | Bearer pentru `POST /api/giveaway/entry` |
-| `GIVEAWAY_ADMIN_SECRET` | Vercel | Bearer pentru ban, unban, extragere și CSV |
+| `GIVEAWAY_INGEST_SECRET` | Vercel și `.env` de pe PC | Bearer pentru `POST /api/giveaway/entry`, citirea contului anunțat și `POST /api/giveaway/claim-chat` |
+| `GIVEAWAY_ADMIN_SECRET` | Vercel | Bearer pentru ban, unban, extragere, CSV și confirmarea de 3 minute |
 
 Fără un URL și un token din perechile de mai sus, pagina se încarcă și afișează „nu este configurată”. Nu pică.
 
@@ -29,13 +29,13 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 
 ## Extragerea, pe scurt
 
-1. Generează un seed lung și salvează-l undeva sigur. Serverul nu îl păstrează la commit.
-2. `POST /api/giveaway/draw` cu `Authorization: Bearer` secretul de admin și body `{"action":"commit","seed":"..."}`. Hash-ul apare pe pagină.
-3. La 20:00 așteaptă un minut, ca să intre ultimele mesaje, apoi `{"action":"freeze"}`.
-4. Pe live, `{"action":"reveal","seed":"..."}`. Deschide `/giveaway/extragere/`. Animația doar arată rezultatul.
-5. CSV-ul cu ID-urile interne este `GET /api/giveaway/export`. Nu îl publica.
+Pe live, în `/giveaway/admin/`, apeși un singur buton: **Extrage câștigătorul**. Serverul generează singur codul de extragere, închide lista, alege câștigătorul și rezervele cu aceeași tragere verificabilă ca înainte, anunță câștigătorul pe `/giveaway/extragere/` și pornește cele 3 minute. A doua apăsare nu reface tragerea.
 
-Aceiași pași se fac din `/giveaway/admin/`, fără PowerShell. Lipești `GIVEAWAY_ADMIN_SECRET` în câmpul de parolă. Rămâne în sessionStorage, doar în tab-ul curent, până la „Deconectare / Șterge parola”.
+Dacă persoana anunțată nu scrie în chat de pe contul extras, după expirare pagina arată „Timpul a expirat”, apoi trece automat la rezerva următoare, cu 3 minute noi. Dacă nu mai sunt rezerve, adminul vede mesajul că nimeni nu a confirmat.
+
+Pașii manuali de commit, freeze, reveal, seed, confirmare și trecere la rezervă rămân în **Avansat**, doar dacă ceva nu merge. CSV-ul cu ID-urile interne este `GET /api/giveaway/export`. Nu îl publica.
+
+Lipești `GIVEAWAY_ADMIN_SECRET` în câmpul de parolă. Rămâne în sessionStorage, doar în tab-ul curent, până la „Deconectare / Șterge parola”.
 
 Ban și unban: `POST /api/giveaway/ban` și `POST /api/giveaway/unban`, cu `{"platform":"tiktok","userId":"..."}`. Fă-le înainte de freeze.
 

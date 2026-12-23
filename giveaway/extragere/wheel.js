@@ -6,6 +6,7 @@
   if (hasScroll) api.start();
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   const LIVE_MS = 20000;
+  const CLAIM_MS = 1000;
   const WAITING_NOTE = "Așteptăm extragerea din 24 decembrie, ora 20:00 (Europa/București).";
   const OPEN_NOTE = "Lista live de acum, cu toți participanții eligibili. Cine are mai multe intrări are mai multe șanse. Se actualizează singură cât timp înscrierile sunt deschise. Animația pornește doar la extragere.";
   const IDLE_NOTE = "Lista live de acum, cu toți participanții eligibili. Cine are mai multe intrări are mai multe șanse. Înscrierile nu sunt deschise acum. Animația pornește doar la extragere.";
@@ -37,7 +38,7 @@
     const list = drawData && drawData.snapshot && Array.isArray(drawData.snapshot.list) ? drawData.snapshot.list : null;
     const winner = drawData && drawData.result && drawData.result.winner;
     if (list) {
-      return { mode: "snapshot", spin: Boolean(winner), poll: false, people: list };
+      return { mode: "snapshot", spin: Boolean(winner), poll: !winner, people: list };
     }
     if (unavailable || (rosterData && rosterData.configured === false)) {
       return { mode: "waiting", spin: false, poll: false, people: [] };
@@ -65,11 +66,20 @@
   const kicker = document.getElementById("gw-stage-kicker");
   const note = document.getElementById("gw-draw-note");
   const result = document.getElementById("gw-result");
+  const claimBox = document.getElementById("gw-claim");
+  const claimLead = document.getElementById("gw-claim-lead");
+  const claimWho = document.getElementById("gw-claim-who");
+  const claimTimer = document.getElementById("gw-claim-timer");
+  const claimState = document.getElementById("gw-claim-state");
+  const claimOk = document.getElementById("gw-claim-ok");
+  const claimQuote = document.getElementById("gw-claim-quote");
+  const claimLog = document.getElementById("gw-claim-log");
+  const claimHistory = document.getElementById("gw-claim-history");
   const alertEl = document.getElementById("gw-alert");
   const commitEl = document.getElementById("gw-commit");
   const snapshotEl = document.getElementById("gw-snapshot");
   const checkEl = document.getElementById("gw-check");
-  const seedEl = document.getElementById("gw-seed");
+  const seedEl = document.getElementById("gw-draw-code");
   const reel = document.getElementById("gw-reel");
   const rankList = document.getElementById("gw-rank-list");
   const rankSearch = document.getElementById("gw-rank-search");
@@ -79,8 +89,13 @@
   const rankEntriesEl = document.getElementById("gw-rank-entries");
   let spinToken = 0;
   let pollTimer = 0;
+  let claimTimerId = 0;
+  let claimTickId = 0;
   let ticking = false;
   let seen = false;
+  let resultShown = false;
+  let claimView = null;
+  let clockOffset = 0;
   let ranked = [];
   let rankFilter = "";
   let viewState = {
@@ -447,18 +462,177 @@
     renderRank();
   }
 
+  function formatRemain(ms) {
+    const total = Math.max(0, Math.ceil(ms / 1000));
+    const minutes = Math.floor(total / 60);
+    const seconds = total % 60;
+    return minutes + ":" + String(seconds).padStart(2, "0");
+  }
+
+  function formatChatTime(value) {
+    const ms = typeof value === "number" ? value : Date.parse(value);
+    if (!Number.isFinite(ms)) return "";
+    return new Intl.DateTimeFormat("ro-RO", {
+      timeZone: "Europe/Bucharest",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    }).format(new Date(ms));
+  }
+
+  function claimPerson(claim) {
+    if (!claim) return "";
+    const handle = "@" + String(claim.handle || "").replace(/^@+/, "");
+    const role = claim.role === "reserve" ? "Rezerva " + claim.reserveIndex : "Câștigător";
+    return role + ": " + handle + " · " + platformLabel(claim.platform);
+  }
+
+  function remainingOf(claim) {
+    if (!claim || claim.status !== "waiting") return 0;
+    return Math.max(0, Number(claim.endsMs) - (Date.now() + clockOffset));
+  }
+
+  function stopClaimTick() {
+    if (claimTickId) {
+      window.clearInterval(claimTickId);
+      claimTickId = 0;
+    }
+  }
+
+  function paintClaimTimer() {
+    if (!claimView || !claimView.claim || !claimTimer) return;
+    const claim = claimView.claim;
+    if (claim.status !== "waiting") return;
+    const left = remainingOf(claim);
+    claimTimer.textContent = formatRemain(left);
+    if (left <= 0) {
+      claimTimer.hidden = true;
+      if (claimState) {
+        claimState.hidden = false;
+        claimState.textContent = "Timpul a expirat";
+        claimState.className = "gw-claim-state is-expired";
+      }
+    }
+  }
+
+  function renderClaim(data) {
+    claimView = data;
+    if (data && typeof data.nowMs === "number") clockOffset = data.nowMs - Date.now();
+    if (!claimBox) return;
+    const revealed = Boolean(data && data.revealed);
+    const claim = data && data.claim;
+    if (!revealed && !claim) {
+      claimBox.hidden = true;
+      stopClaimTick();
+      return;
+    }
+    claimBox.hidden = false;
+    if (claimWho) claimWho.textContent = claim ? claimPerson(claim) : "";
+    if (claimHistory) claimHistory.replaceChildren();
+    if (claimLog) claimLog.replaceChildren();
+    const history = claim && Array.isArray(claim.history) ? claim.history : [];
+    history.forEach((row) => {
+      if (!claimHistory) return;
+      const item = document.createElement("li");
+      const role = row.role === "reserve" ? "Rezerva " + row.reserveIndex : "Câștigător";
+      item.textContent = role + " @" + String(row.handle || "").replace(/^@+/, "") + " · Timpul a expirat";
+      claimHistory.append(item);
+    });
+    if (claimOk) claimOk.hidden = true;
+    if (claimQuote) {
+      claimQuote.hidden = true;
+      claimQuote.textContent = "";
+    }
+    if (!claim) {
+      if (claimLead) claimLead.textContent = "Câștigătorul a fost extras. Cele 3 minute pornesc imediat.";
+      if (claimTimer) claimTimer.hidden = true;
+      if (claimState) {
+        claimState.hidden = false;
+        claimState.textContent = "Pregătim confirmarea în chat.";
+        claimState.className = "gw-claim-state";
+      }
+      stopClaimTick();
+      return;
+    }
+    if (claim.role === "reserve") {
+      if (claimLead) {
+        claimLead.textContent = "Rezerva " + claim.reserveIndex + " a fost anunțată. Are 3 minute să scrie în chat, de pe contul extras.";
+      }
+    } else if (claimLead) {
+      claimLead.textContent = "Câștigătorul are 3 minute să scrie în chat, de pe contul extras.";
+    }
+    const messages = Array.isArray(claim.messages) ? claim.messages : [];
+    messages.forEach((row) => {
+      if (!claimLog) return;
+      const item = document.createElement("li");
+      const time = document.createElement("time");
+      time.dateTime = row.at || "";
+      time.textContent = formatChatTime(row.ts || row.at);
+      const text = document.createElement("span");
+      text.textContent = row.text || "";
+      item.append(time, text);
+      claimLog.append(item);
+    });
+    if (claim.status === "confirmed") {
+      if (claimTimer) claimTimer.hidden = true;
+      if (claimState) claimState.hidden = true;
+      if (claimOk) claimOk.hidden = false;
+      if (claimQuote) {
+        claimQuote.hidden = !claim.confirmedText;
+        claimQuote.textContent = claim.confirmedText || "";
+      }
+      stopClaimTick();
+      return;
+    }
+    if (claim.status === "exhausted") {
+      if (claimTimer) claimTimer.hidden = true;
+      if (claimWho) claimWho.textContent = "";
+      if (claimState) {
+        claimState.hidden = false;
+        claimState.textContent = "Timpul a expirat pentru toate rezervele.";
+        claimState.className = "gw-claim-state is-expired";
+      }
+      stopClaimTick();
+      return;
+    }
+    if (claim.status === "expired" || remainingOf(claim) <= 0) {
+      if (claimTimer) claimTimer.hidden = true;
+      if (claimState) {
+        claimState.hidden = false;
+        claimState.textContent = "Timpul a expirat";
+        claimState.className = "gw-claim-state is-expired";
+      }
+      return;
+    }
+    if (claimTimer) {
+      claimTimer.hidden = false;
+      claimTimer.textContent = formatRemain(remainingOf(claim));
+    }
+    if (claimState) {
+      claimState.hidden = false;
+      claimState.textContent = messages.length ? "Mesaje de pe contul anunțat" : "Așteptăm mesajul din chat…";
+      claimState.className = "gw-claim-state";
+    }
+    if (!claimTickId) claimTickId = window.setInterval(paintClaimTimer, 250);
+  }
+
   function renderResult(data) {
-    result.replaceChildren();
     const list = data && data.snapshot && data.snapshot.list;
     const winner = data && data.result && data.result.winner;
     setRanked(list || []);
     if (!winner) {
+      result.replaceChildren();
       addRow("Câștigător", "Încă nu este extras.");
       idleReel(list || []);
       showReel("GTA 6", false);
       if (list) setText(note, WAITING_NOTE);
+      resultShown = false;
+      renderClaim(null);
       return;
     }
+    if (resultShown) return;
+    resultShown = true;
+    result.replaceChildren();
     addRow("Câștigător", personLine(winner, winner.entries || winner.weight));
     (data.result.reserves || []).forEach((reserve, index) => {
       addRow("Rezerva " + (index + 1), personLine(reserve, reserve.entries || reserve.weight));
@@ -475,7 +649,7 @@
     const math = window.GiveawayDraw;
     const list = data && data.snapshot && data.snapshot.list;
     if (!math || !list) {
-      setText(checkEl, "Se verifică după ce există lista și seed-ul.");
+      setText(checkEl, "Se verifică după extragere.");
       return;
     }
     try {
@@ -486,7 +660,7 @@
         return;
       }
       if (!data.result || !data.result.seed) {
-        setText(checkEl, "Lista înghețată se potrivește cu hash-ul public. Seed-ul încă nu este arătat.");
+        setText(checkEl, "Lista închisă se potrivește. Rezultatul apare la extragere.");
         return;
       }
       const reserveCount = Number.isInteger(data.result.reserveCount) ? data.result.reserveCount : math.CAMPAIGN.reserves;
@@ -508,6 +682,13 @@
     }
   }
 
+  function stopClaimPoll() {
+    if (claimTimerId) {
+      window.clearTimeout(claimTimerId);
+      claimTimerId = 0;
+    }
+  }
+
   function schedulePoll() {
     if (pollTimer) return;
     pollTimer = window.setTimeout(() => {
@@ -516,12 +697,36 @@
     }, LIVE_MS);
   }
 
+  function scheduleClaimPoll() {
+    if (claimTimerId) return;
+    claimTimerId = window.setTimeout(() => {
+      claimTimerId = 0;
+      loadClaim();
+    }, CLAIM_MS);
+  }
+
+  async function loadClaim() {
+    try {
+      const claimResult = await readJson("/api/giveaway/claim", "no-store");
+      if (claimResult.data && claimResult.data.ok !== false) renderClaim(claimResult.data);
+    } catch (error) {
+      /* Keep the last timer on screen if a poll fails. */
+    }
+    const status = claimView && claimView.claim && claimView.claim.status;
+    if (status === "confirmed" || status === "exhausted") {
+      stopClaimPoll();
+      return;
+    }
+    scheduleClaimPoll();
+  }
+
   function renderLive(view, rosterData) {
     idleReel(view.people);
     setRanked(view.people);
     result.replaceChildren();
     addRow("Câștigător", "Încă nu este extras.");
     setText(note, liveNote(view, rosterData));
+    renderClaim(null);
   }
 
   async function readJson(url, cacheMode) {
@@ -564,17 +769,23 @@
         setRanked([]);
         result.replaceChildren();
         addRow("Câștigător", "Încă nu e extras.");
+        renderClaim(null);
         return;
       }
       showAlert("");
-      setText(commitEl, drawData.commit && drawData.commit.hash ? drawData.commit.hash : "Încă nu a fost publicat.");
-      setText(snapshotEl, drawData.snapshot && drawData.snapshot.hash ? drawData.snapshot.hash : "Lista nu este înghețată.");
+      setText(commitEl, drawData.commit && drawData.commit.hash ? drawData.commit.hash : "Încă nu e publicată.");
+      setText(snapshotEl, drawData.snapshot && drawData.snapshot.hash ? drawData.snapshot.hash : "Lista nu e închisă.");
       setText(seedEl, drawData.result && drawData.result.seed ? drawData.result.seed : "Ascuns până la extragere.");
       if (view.mode === "snapshot") {
-        stopPolling();
         seen = true;
         renderResult(drawData);
         verify(drawData);
+        if (drawData.result && drawData.result.winner) {
+          stopPolling();
+          loadClaim();
+          return;
+        }
+        keepPolling = view.poll;
         return;
       }
       if (seen && (!rosterData || rosterData.ok === false)) {
@@ -631,7 +842,7 @@
     if (actions) actions.hidden = false;
     setText(commitEl, pinned ? await window.GiveawayDraw.sha256Hex(pinned) : "Se calculează la fiecare pornire.");
     setText(snapshotEl, pack.snapshotHash);
-    setText(seedEl, pinned ? pinned : "Un seed nou la fiecare pornire.");
+    setText(seedEl, pinned ? pinned : "Un cod nou la fiecare pornire.");
     setText(note, pack.participants > 40
       ? "Simulare cu " + pack.participants + " nume de test. Cine are mai multe intrări are mai multe șanse."
       : "Simulare cu nume de test. La fiecare pornire iese alt câștigător.");
@@ -694,6 +905,7 @@
 
   return {
     LIVE_MS: LIVE_MS,
+    CLAIM_MS: CLAIM_MS,
     WAITING_NOTE: WAITING_NOTE,
     OPEN_NOTE: OPEN_NOTE,
     IDLE_NOTE: IDLE_NOTE,

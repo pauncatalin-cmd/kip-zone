@@ -1,3 +1,26 @@
+async function postJson(options) {
+  return postEntry(options);
+}
+
+async function getJson(options) {
+  const doFetch = options.fetchImpl || globalThis.fetch;
+  const response = await doFetch(options.url, {
+    method: "GET",
+    headers: {
+      Authorization: "Bearer " + options.secret,
+      Accept: "application/json",
+    },
+  });
+  const text = await response.text();
+  let body = null;
+  try {
+    body = text ? JSON.parse(text) : null;
+  } catch (error) {
+    body = null;
+  }
+  return { ok: response.ok, status: response.status, body };
+}
+
 async function postEntry(options) {
   const doFetch = options.fetchImpl || globalThis.fetch;
   const sleep = options.sleep || ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
@@ -37,4 +60,4 @@ async function postEntry(options) {
   return { ok: false, retry: true, status: 0, error: lastError };
 }
 
-module.exports = { postEntry };
+module.exports = { postEntry, postJson, getJson };

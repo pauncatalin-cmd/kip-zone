@@ -189,10 +189,11 @@ function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function withLock(redis, key, fn) {
+async function withLock(redis, key, fn, ttlSec) {
   const lockKey = "gta6:lock:" + key;
+  const ttl = Number.isInteger(ttlSec) && ttlSec > 0 ? ttlSec : 5;
   for (let attempt = 0; attempt < 25; attempt++) {
-    const locked = await redis.command(["SET", lockKey, "1", "NX", "EX", "5"]);
+    const locked = await redis.command(["SET", lockKey, "1", "NX", "EX", String(ttl)]);
     if (locked === "OK") {
       try {
         return await fn();
@@ -801,16 +802,25 @@ async function handleDraw(req, res, overrides) {
     }
     if (action === "reveal") {
       const saved = await revealSeed(redis.client, payload.seed, nowOf(overrides));
+      if (saved.status === 200) {
+        const claim = require("./claim");
+        await claim.ensureAnnounced(redis.client, nowOf(overrides));
+      }
       sendJson(res, saved.status, saved.body);
       return;
     }
-    sendJson(res, 400, { ok: false, error: "bad_request", message: "Acțiunea trebuie să fie commit, freeze sau reveal." });
+    if (action === "live") {
+      const saved = await liveDraw(redis.client, nowOf(overrides));
+      sendJson(res, saved.status, saved.body);
+      return;
+    }
+    sendJson(res, 400, { ok: false, error: "bad_request", message: "Acțiunea trebuie să fie commit, freeze, reveal sau live." });
   } catch (error) {
     sendJson(res, 502, { ok: false, error: "redis", message: "Extragerea nu a putut fi procesată. Încearcă din nou." });
   }
 }
 
-async function commitSeed(redis, seed, now) {
+async function commitSeed(redis, seed, now, keepSeed) {
   if (typeof seed !== "string") return fail(400, "bad_request", "Seed-ul lipsește.");
   const trimmed = seed.trim();
   if (trimmed.length < 16 || trimmed.length > 512) {
@@ -822,10 +832,12 @@ async function commitSeed(redis, seed, now) {
   if (await redis.command(["GET", KEY.snapshot])) {
     return fail(409, "conflict", "Lista este deja înghețată.");
   }
-  const stored = JSON.stringify({
+  const record = {
     hash: await draw.sha256Hex(trimmed),
     at: new Date(now).toISOString(),
-  });
+  };
+  if (keepSeed) record.seed = trimmed;
+  const stored = JSON.stringify(record);
   const set = await redis.command(["SET", KEY.commit, stored, "NX"]);
   if (set !== "OK") return fail(409, "conflict", "Hash-ul de angajament este deja publicat.");
   const saved = JSON.parse(stored);
@@ -834,7 +846,9 @@ async function commitSeed(redis, seed, now) {
     status: "committed",
     hash: saved.hash,
     at: saved.at,
-    message: "Seed-ul nu a fost salvat. Păstrează-l până la extragerea live.",
+    message: keepSeed
+      ? "Pregătirea extragerii e făcută automat."
+      : "Seed-ul nu a fost salvat. Păstrează-l până la extragerea live.",
   });
 }
 
@@ -893,6 +907,39 @@ async function revealSeed(redis, seed, now) {
   if (set !== "OK") return fail(409, "conflict", "Extragerea a fost deja făcută.");
   const view = await drawView(redis, true, false);
   return result(200, { ok: true, status: "revealed", result: view.result });
+}
+
+async function liveDraw(redis, now) {
+  return withLock(redis, "live", async () => {
+    const claim = require("./claim");
+    const existing = parseStored(await redis.command(["GET", KEY.reveal]));
+    if (existing) {
+      await claim.ensureAnnounced(redis, now);
+      const view = await drawView(redis, true, false);
+      return result(200, { ok: true, status: "already_drawn", result: view.result });
+    }
+    if (now < Date.parse(draw.CAMPAIGN.close)) {
+      return fail(409, "too_early", "Extragerea se face din 24 decembrie 2026, ora 20:00 (Europa/București).");
+    }
+    let commit = parseStored(await redis.command(["GET", KEY.commit]));
+    let seed = commit && typeof commit.seed === "string" ? commit.seed : "";
+    if (commit && !seed) {
+      return fail(409, "need_seed", "Pregătirea manuală e începută. Folosește secțiunea Avansat ca să termini extragerea.");
+    }
+    if (!commit) {
+      seed = crypto.randomBytes(32).toString("hex");
+      const committed = await commitSeed(redis, seed, now, true);
+      if (committed.status !== 200) return committed;
+    }
+    if (!(await redis.command(["GET", KEY.snapshot]))) {
+      const frozen = await freezeSnapshot(redis, now);
+      if (frozen.status !== 200) return frozen;
+    }
+    const revealed = await revealSeed(redis, seed, now);
+    if (revealed.status !== 200) return revealed;
+    await claim.ensureAnnounced(redis, now);
+    return result(200, { ok: true, status: "revealed", result: revealed.body.result });
+  }, 20);
 }
 
 function csvCell(value) {
@@ -1028,4 +1075,21 @@ module.exports = {
   validateEntry,
   buildSnapshot,
   publicSearchHit,
+  sendJson,
+  readJson,
+  envOf,
+  nowOf,
+  redisOf,
+  notConfigured,
+  method,
+  parseStored,
+  withLock,
+  cleanText,
+  cleanId,
+  parseTime,
+  authorized,
+  adminSecret,
+  requireAdmin,
+  fail,
+  result,
 };

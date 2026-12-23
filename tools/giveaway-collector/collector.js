@@ -3,7 +3,7 @@ const path = require("path");
 const { isExactCommand } = require("./match");
 const { extractTikTokChat } = require("./tiktok");
 const { extractMessages, liveVideoIdFromSearch, liveChatIdFromVideos, nextPoll } = require("./youtube");
-const { postEntry } = require("./post");
+const { postEntry, getJson } = require("./post");
 const { createStore } = require("./store");
 
 function loadEnv(file) {
@@ -34,6 +34,87 @@ function enabled(value, fallback) {
 }
 
 let stopped = false;
+let activeWatch = null;
+const claimSeen = new Set();
+
+function siblingUrl(entryUrl, leaf) {
+  try {
+    const url = new URL(entryUrl);
+    url.pathname = url.pathname.replace(/\/entry\/?$/, "/" + leaf);
+    return url.toString();
+  } catch (error) {
+    return "";
+  }
+}
+
+function claimUrl() {
+  return process.env.GIVEAWAY_CLAIM_URL || siblingUrl(process.env.GIVEAWAY_API_URL, "claim");
+}
+
+function claimChatUrl() {
+  return process.env.GIVEAWAY_CLAIM_CHAT_URL || siblingUrl(process.env.GIVEAWAY_API_URL, "claim-chat");
+}
+
+function watching(platform, userId) {
+  return Boolean(
+    activeWatch
+    && (activeWatch.status === "waiting" || activeWatch.status === "expired")
+    && activeWatch.platform === platform
+    && activeWatch.userId === userId
+  );
+}
+
+async function refreshWatch() {
+  const url = claimUrl();
+  if (!url || !process.env.GIVEAWAY_INGEST_SECRET) return;
+  try {
+    const result = await getJson({ url, secret: process.env.GIVEAWAY_INGEST_SECRET });
+    activeWatch = result.body && result.body.watch ? result.body.watch : null;
+  } catch (error) {
+    /* Keep the last known winner if the site is briefly unreachable. */
+  }
+}
+
+async function watchClaimLoop() {
+  while (!stopped) {
+    await refreshWatch();
+    await sleep(1000);
+  }
+}
+
+async function submitClaim(partial) {
+  if (!watching(partial.platform, partial.userId)) return;
+  const text = typeof partial.message === "string" ? partial.message.trim() : "";
+  if (!text) return;
+  const messageId = partial.messageId || partial.userId + ":" + (partial.ts || Date.now());
+  const key = partial.platform + "\t" + messageId;
+  if (claimSeen.has(key)) return;
+  const result = await postEntry({
+    url: claimChatUrl(),
+    secret: process.env.GIVEAWAY_INGEST_SECRET,
+    payload: {
+      platform: partial.platform,
+      userId: partial.userId,
+      handle: partial.handle || partial.displayName,
+      displayName: partial.displayName || partial.handle,
+      liveId: partial.liveId,
+      ts: partial.ts || Date.now(),
+      messageId,
+      message: text,
+    },
+  });
+  if (result.status === 401) {
+    console.error("Secretul GIVEAWAY_INGEST_SECRET a fost respins. Verifică fișierul .env.");
+    stopped = true;
+    return;
+  }
+  if (result.ok || !result.retry) {
+    claimSeen.add(key);
+    if (result.ok) console.log(partial.platform + " confirmare @" + (partial.handle || partial.userId) + " → " + ((result.body && result.body.status) || "ok"));
+    return;
+  }
+  console.log("Nu am putut trimite confirmarea din chat. Reîncerc la următorul mesaj.");
+}
 
 function entryFrom(partial) {
   const messageId = partial.messageId || partial.userId + ":" + partial.liveId;
@@ -100,8 +181,8 @@ async function watchTikTok(store, uniqueId, signApiKey) {
     connection.on(WebcastEvent.CHAT, (event) => {
       const chat = extractTikTokChat(event);
       const liveId = "tiktok:" + (chat.roomId || roomId);
-      if (!isExactCommand(chat.message) || !chat.userId || liveId === "tiktok:") return;
-      submit(store, entryFrom({
+      if (!chat.userId || liveId === "tiktok:") return;
+      const payload = {
         platform: "tiktok",
         userId: chat.userId,
         handle: chat.handle,
@@ -110,7 +191,11 @@ async function watchTikTok(store, uniqueId, signApiKey) {
         message: chat.message,
         messageId: chat.messageId,
         ts: chat.ts || Date.now(),
-      })).catch((error) => console.error("TikTok:", error.message));
+      };
+      if (isExactCommand(chat.message)) {
+        submit(store, entryFrom(payload)).catch((error) => console.error("TikTok:", error.message));
+      }
+      submitClaim(payload).catch((error) => console.error("TikTok confirmare:", error.message));
     });
     try {
       const state = await connection.connect();
@@ -178,8 +263,7 @@ async function watchYouTube(store, apiKey, channelId, pinnedVideo) {
         if (pageToken) messages.searchParams.set("pageToken", pageToken);
         const payload = await youtubeGet(messages);
         for (const item of extractMessages(payload)) {
-          if (!isExactCommand(item.message)) continue;
-          await submit(store, entryFrom({
+          const payloadItem = {
             platform: "youtube",
             userId: item.userId,
             handle: item.handle,
@@ -188,7 +272,9 @@ async function watchYouTube(store, apiKey, channelId, pinnedVideo) {
             message: item.message,
             messageId: item.messageId,
             ts: item.publishedAt || Date.now(),
-          }));
+          };
+          if (isExactCommand(item.message)) await submit(store, entryFrom(payloadItem));
+          await submitClaim(payloadItem);
         }
         pageToken = payload.nextPageToken || "";
         await sleep(nextPoll(payload));
@@ -216,7 +302,7 @@ async function main() {
   const store = createStore(path.resolve(process.env.DATA_DIR || path.join(__dirname, "data")));
   console.log("Pornit. TikTok: " + (tiktokId ? "@" + tiktokId : "oprit") + ". YouTube: " + (youtubeKey ? "pornit" : "oprit (lipsește YOUTUBE_API_KEY)") + ".");
   await replay(store);
-  const jobs = [];
+  const jobs = [watchClaimLoop()];
   if (tiktokId) jobs.push(watchTikTok(store, tiktokId, enabled(process.env.EULER_API_KEY, "")));
   if (youtubeKey) jobs.push(watchYouTube(store, youtubeKey, channelId, enabled(process.env.YOUTUBE_VIDEO_ID, "")));
   await Promise.all(jobs);
@@ -235,4 +321,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { loadEnv, entryFrom };
+module.exports = { loadEnv, entryFrom, siblingUrl, watching };

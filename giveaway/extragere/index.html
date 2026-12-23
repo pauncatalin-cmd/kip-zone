@@ -27,7 +27,7 @@
 <link rel="icon" href="/assets/favicon-32.png?v=brand-20261116" type="image/png" sizes="32x32">
 <link rel="icon" href="/assets/favicon-16.png?v=brand-20261116" type="image/png" sizes="16x16">
 <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png?v=brand-20261116">
-<link rel="stylesheet" href="/style.css?v=gta6-scroll-20261222">
+<link rel="stylesheet" href="/style.css?v=gta6-claim-20261223">
 </head>
 <body>
 <a class="skip" href="#main">Sari la conținut</a>
@@ -60,6 +60,20 @@
     <p id="gw-draw-note" class="lede">Așteptăm extragerea din 24 decembrie, ora 20:00 (Europa/București).</p>
     <h2>Rezultat</h2>
     <div id="gw-result" class="specs" aria-live="polite"></div>
+    <section class="gw-claim" id="gw-claim" hidden aria-live="polite">
+      <h2 id="gw-claim-title">Confirmare în chat</h2>
+      <p class="lede" id="gw-claim-lead">Câștigătorul are 3 minute să scrie în chat, de pe contul extras.</p>
+      <p class="gw-claim-who" id="gw-claim-who"></p>
+      <p class="gw-claim-timer" id="gw-claim-timer" hidden>3:00</p>
+      <p class="gw-claim-state" id="gw-claim-state"></p>
+      <div class="gw-claim-ok" id="gw-claim-ok" hidden>
+        <span class="gw-claim-check" aria-hidden="true">✓</span>
+        <strong>A răspuns în chat</strong>
+      </div>
+      <blockquote class="gw-claim-quote" id="gw-claim-quote" hidden></blockquote>
+      <ol class="gw-claim-history" id="gw-claim-history"></ol>
+      <ol class="gw-claim-log" id="gw-claim-log"></ol>
+    </section>
 
     <section class="gw-rank" id="gw-rank" aria-labelledby="gw-rank-title">
       <h2 id="gw-rank-title">Clasament</h2>
@@ -78,24 +92,24 @@
     </section>
 
     <details class="gw-tech">
-      <summary>Detalii tehnice</summary>
-      <p class="lede">Doar dacă vrei să refaci tragerea. Nu trebuie să citești asta ca să intri.</p>
+      <summary>Verificare</summary>
+      <p class="lede">Doar dacă vrei să verifici tragerea. Nu trebuie să citești asta ca să intri.</p>
       <dl class="specs">
-        <div class="spec"><dt>Angajament</dt><dd id="gw-commit" class="gw-hash">Încă nu e publicat.</dd></div>
-        <div class="spec"><dt>Lista înghețată</dt><dd id="gw-snapshot" class="gw-hash">Lista nu e înghețată.</dd></div>
-        <div class="spec"><dt>Seed</dt><dd id="gw-seed" class="gw-hash">Ascuns până la extragere.</dd></div>
-        <div class="spec"><dt>Verificare</dt><dd id="gw-check">Apare după extragere, când seed-ul e public.</dd></div>
+        <div class="spec"><dt>Pregătire</dt><dd id="gw-commit" class="gw-hash">Încă nu e publicată.</dd></div>
+        <div class="spec"><dt>Lista închisă</dt><dd id="gw-snapshot" class="gw-hash">Lista nu e închisă.</dd></div>
+        <div class="spec"><dt>Cod extragere</dt><dd id="gw-draw-code" class="gw-hash">Ascuns până la extragere.</dd></div>
+        <div class="spec"><dt>Rezultat</dt><dd id="gw-check">Apare după extragere.</dd></div>
       </dl>
-      <p class="lede">Înainte de tragere public SHA-256 al unui seed secret. Lista de intrări se îngheață și primește și ea un hash. La extragere arăt seed-ul. Câștigătorul iese din SHA-256 repetat pe seed, hash-ul listei și un contor. Codul e în <a href="/giveaway/draw-math.js">draw-math.js</a>.</p>
+      <p class="lede">Câștigătorul iese din lista închisă și dintr-un cod publicat la extragere. Codul de calcul e în <a href="/giveaway/draw-math.js">draw-math.js</a>.</p>
     </details>
     <p class="lede"><a class="back" href="/giveaway/#regulament">Regulamentul complet →</a></p>
     <p class="fineprint">© 2026 KIP. Gaming. Comunitate. Energie.</p>
   </div>
 </main>
-<script defer src="/giveaway/draw-math.js?v=gta6-scroll-20261222"></script>
-<script defer src="/giveaway/scroll-layout.js?v=gta6-scroll-20261222"></script>
-<script defer src="/giveaway/demo.js?v=gta6-scroll-20261222"></script>
-<script defer src="/giveaway/extragere/wheel.js?v=gta6-scroll-20261222"></script>
+<script defer src="/giveaway/draw-math.js?v=gta6-claim-20261223"></script>
+<script defer src="/giveaway/scroll-layout.js?v=gta6-claim-20261223"></script>
+<script defer src="/giveaway/demo.js?v=gta6-claim-20261223"></script>
+<script defer src="/giveaway/extragere/wheel.js?v=gta6-claim-20261223"></script>
 <script defer src="/_vercel/insights/script.js"></script>
 </body>
 </html>

@@ -11,6 +11,7 @@ const wheelPage = require("../giveaway/extragere/wheel");
 const adminPage = require("../giveaway/admin/admin");
 const { createMemoryRedis, createUpstashRedis, redisFromEnv } = require("../api/_lib/redis");
 const api = require("../api/_lib/giveaway");
+const claimApi = require("../api/_lib/claim");
 const match = require("../tools/giveaway-collector/match");
 const { extractTikTokChat } = require("../tools/giveaway-collector/tiktok");
 const { extractMessages } = require("../tools/giveaway-collector/youtube");
@@ -545,7 +546,11 @@ test("pages stay on the site theme and out of the homepage", () => {
   assert.match(wheel, /Intrare gratuită\. Cadourile nu dau șanse în plus\./);
   assert.match(wheel, /Animația e doar de spectacol/);
   assert.match(wheel, /id="gw-rank-list"/);
+  assert.match(wheel, /id="gw-claim"/);
+  assert.match(wheel, /A răspuns în chat/);
+  assert.match(wheel, /Confirmare în chat/);
   assert.doesNotMatch(wheel, /gw-wheel|gw-pointer|[Rr]oat[aă]/);
+  assert.doesNotMatch(wheel, /SHA-256|seed/i);
   assert.equal(fs.readFileSync("index.html", "utf8").includes("/giveaway/admin"), false);
   assert.equal(fs.readFileSync("sitemap.xml", "utf8").includes("giveaway"), false);
   const config = JSON.parse(fs.readFileSync("vercel.json", "utf8"));
@@ -685,7 +690,7 @@ test("wheel uses the live roster until reveal and does not spin early", () => {
   }, { ok: true, frozen: true, open: false, roster: [] });
   assert.equal(frozen.mode, "snapshot");
   assert.equal(frozen.spin, false);
-  assert.equal(frozen.poll, false);
+  assert.equal(frozen.poll, true);
   const revealed = wheelPage.plan({
     ok: true,
     snapshot: { list: [{ key: "k", handle: "ana", weight: 2 }] },
@@ -746,6 +751,10 @@ test("admin page stays private and off the public site", () => {
   assert.match(adminHtml, /24 decembrie 2026/);
   assert.match(adminHtml, /19:00/);
   assert.match(adminHtml, /Extrage câștigătorul \(Reveal\)/);
+  assert.match(adminHtml, /id="admin-live-draw"/);
+  assert.match(adminHtml, />Extrage câștigătorul</);
+  assert.match(adminHtml, /<summary>Avansat<\/summary>/);
+  assert.match(adminHtml, /Nu mai sunt rezerve/);
   assert.match(adminHtml, /href="\/giveaway\/extragere\/"/);
   assert.match(adminHtml, /value="tiktok"/);
   assert.match(adminHtml, /value="youtube"/);
@@ -753,6 +762,9 @@ test("admin page stays private and off the public site", () => {
   assert.match(adminHtml, />Unban</);
   assert.match(adminHtml, /gta6-entries\.csv/);
   assert.match(adminHtml, /Reîmprospătează/);
+  assert.match(adminHtml, /Anunță câștigătorul și pornește cele 3 minute/);
+  assert.match(adminHtml, /Treci la rezerva următoare/);
+  assert.match(adminHtml, /Confirmă răspunsul/);
   assert.match(adminHtml, /nu salvează seed-ul/i);
   assert.doesNotMatch(adminHtml, /<script(?![^>]*\ssrc=)/i);
   assert.doesNotMatch(adminHtml, /\son[a-z]+=/i);
@@ -765,6 +777,7 @@ test("admin page stays private and off the public site", () => {
   assert.match(adminJs, /\/api\/giveaway\/ban/);
   assert.match(adminJs, /\/api\/giveaway\/unban/);
   assert.match(adminJs, /\/api\/giveaway\/export/);
+  assert.match(adminJs, /\/api\/giveaway\/claim/);
   assert.doesNotMatch(adminJs, /Bearer\s+[A-Za-z0-9]{16,}/);
 
   const seed = adminPage.randomSeedHex();
@@ -777,6 +790,7 @@ test("admin page stays private and off the public site", () => {
   assert.deepEqual(adminPage.drawPayload("commit", seed), { action: "commit", seed: seed });
   assert.deepEqual(adminPage.drawPayload("freeze"), { action: "freeze" });
   assert.deepEqual(adminPage.drawPayload("reveal", seed), { action: "reveal", seed: seed });
+  assert.deepEqual(adminPage.drawPayload("live"), { action: "live" });
   assert.deepEqual(adminPage.banPayload("youtube", "abc"), { platform: "youtube", userId: "abc" });
   assert.equal(adminPage.EXPORT_NAME, "gta6-entries.csv");
   assert.equal(adminPage.STORAGE_KEY, "kipzone.giveaway.adminSecret");
@@ -824,6 +838,9 @@ test("admin page stays private and off the public site", () => {
   assert.match(adminPage.CONFIRM.freeze, /19:00/);
   assert.match(adminPage.CONFIRM.freeze, /Europa\/București/);
   assert.match(adminPage.CONFIRM.reveal, /nu se mai poate schimba/);
+  assert.equal(adminPage.formatRemain(180000), "3:00");
+  assert.equal(adminPage.formatRemain(0), "0:00");
+  assert.equal(adminPage.claimPhase({ ok: true, revealed: true, claim: null }), "Așteaptă anunțul");
 
   const pages = [
     "index.html",
@@ -844,4 +861,206 @@ test("admin page stays private and off the public site", () => {
   assert.match(giveawayHeaders.headers[0].value, /connect-src 'self'/);
   const robotsHeader = config.headers.find((item) => item.source === "/giveaway/admin(.*)");
   assert.match(robotsHeader.headers[0].value, /noindex,\s*nofollow/);
+});
+
+async function revealWorld() {
+  const options = world(Date.parse("2026-12-10T18:00:00+02:00"));
+  const seed = "claim-seed-0123456789";
+  await postEntryApi(options, entry({ userId: "winner-secret", handle: "ana", displayName: "Ana", liveId: "l1", messageId: "1" }));
+  await postEntryApi(options, entry({ userId: "winner-secret", handle: "ana", displayName: "Ana", liveId: "l2", messageId: "2" }));
+  await postEntryApi(options, entry({ userId: "reserve-secret", handle: "bogdan", displayName: "Bogdan", liveId: "l1", messageId: "3" }));
+  await call(api.handleDraw, { method: "POST", headers: auth(ADMIN), body: { action: "commit", seed } }, options);
+  const late = world(CLOSE + 60 * 1000);
+  late.redis = options.redis;
+  late.env = options.env;
+  await call(api.handleDraw, { method: "POST", headers: auth(ADMIN), body: { action: "freeze" } }, late);
+  const revealed = await call(api.handleDraw, { method: "POST", headers: auth(ADMIN), body: { action: "reveal", seed } }, late);
+  return { late, revealed };
+}
+
+test("claim window uses server time, hides ids, and confirms the announced account", async () => {
+  const { late, revealed } = await revealWorld();
+  assert.equal(revealed.statusCode, 200);
+  const winnerId = revealed.body.result.winner.userId;
+  const winnerPlatform = revealed.body.result.winner.platform;
+  const reserveId = revealed.body.result.reserves[0].userId;
+
+  const before = await call(claimApi.handleClaim, { method: "GET" }, late);
+  assert.equal(before.statusCode, 200);
+  assert.equal(before.body.revealed, true);
+  assert.equal(before.body.claim.status, "waiting");
+  assert.equal(before.body.claim.remainingMs, claimApi.CLAIM_MS);
+  assert.equal(JSON.stringify(before.body).includes(winnerId), false);
+  const startedMs = before.body.claim.startedMs;
+
+  const pub = await call(claimApi.handleClaim, { method: "GET" }, late);
+  assert.equal(pub.body.claim.handle, revealed.body.result.winner.handle);
+  assert.equal(Object.hasOwn(pub.body.claim, "userId"), false);
+  assert.equal(JSON.stringify(pub.body).includes(winnerId), false);
+  assert.equal(pub.body.watch, undefined);
+
+  const watch = await call(claimApi.handleClaim, { method: "GET", headers: auth(INGEST) }, late);
+  assert.equal(watch.body.watch.userId, winnerId);
+  assert.equal(watch.body.watch.platform, winnerPlatform);
+  assert.equal(watch.body.watch.status, "waiting");
+
+  const stranger = await call(claimApi.handleClaimChat, {
+    method: "POST",
+    headers: auth(INGEST),
+    body: {
+      platform: winnerPlatform,
+      userId: "someone-else",
+      messageId: "x1",
+      message: "sunt aici",
+      ts: startedMs + 1000,
+    },
+  }, late);
+  assert.equal(stranger.statusCode, 403);
+  assert.equal(stranger.body.error, "mismatch");
+
+  const sameName = await call(claimApi.handleClaimChat, {
+    method: "POST",
+    headers: auth(INGEST),
+    body: {
+      platform: winnerPlatform,
+      userId: reserveId,
+      messageId: "x2",
+      message: "sunt aici",
+      ts: startedMs + 1500,
+    },
+  }, late);
+  assert.equal(sameName.body.error, "mismatch");
+
+  late.now = () => startedMs + 4000;
+  const confirmed = await call(claimApi.handleClaimChat, {
+    method: "POST",
+    headers: auth(INGEST),
+    body: {
+      platform: winnerPlatform,
+      userId: winnerId,
+      handle: revealed.body.result.winner.handle,
+      messageId: "win-1",
+      message: "sunt aici, mulțumesc",
+      ts: startedMs + 3500,
+    },
+  }, late);
+  assert.equal(confirmed.statusCode, 201);
+  assert.equal(confirmed.body.status, "confirmed");
+
+  const after = await call(claimApi.handleClaim, { method: "GET" }, late);
+  assert.equal(after.body.claim.status, "confirmed");
+  assert.equal(after.body.claim.confirmedText, "sunt aici, mulțumesc");
+  assert.equal(after.body.claim.messages[0].text, "sunt aici, mulțumesc");
+  assert.equal(after.body.claim.remainingMs, 0);
+  assert.equal(JSON.stringify(after.body).includes(winnerId), false);
+
+  const nextBlocked = await call(claimApi.handleClaim, {
+    method: "POST",
+    headers: auth(ADMIN),
+    body: { action: "next", round: 0 },
+  }, late);
+  assert.equal(nextBlocked.statusCode, 409);
+});
+
+test("expired claim auto-advances to the reserve once", async () => {
+  const { late, revealed } = await revealWorld();
+  const announced = await call(claimApi.handleClaim, { method: "GET" }, late);
+  const startedMs = announced.body.claim.startedMs;
+  late.now = () => startedMs + claimApi.CLAIM_MS + 1;
+  const expired = await call(claimApi.handleClaim, { method: "GET" }, late);
+  assert.equal(expired.body.claim.status, "expired");
+  assert.equal(expired.body.phase, "expired");
+
+  late.now = () => startedMs + claimApi.CLAIM_MS + claimApi.HOLD_MS + 1;
+  const first = await call(claimApi.handleClaim, { method: "GET" }, late);
+  const second = await call(claimApi.handleClaim, { method: "GET", headers: auth(ADMIN) }, late);
+  assert.equal(first.body.claim.role, "reserve");
+  assert.equal(first.body.claim.status, "waiting");
+  assert.equal(first.body.claim.handle, revealed.body.result.reserves[0].handle);
+  assert.equal(first.body.claim.history[0].status, "expired");
+  assert.equal(second.body.claim.round, first.body.claim.round);
+  assert.equal(second.body.claim.startedMs, first.body.claim.startedMs);
+
+  const watch = await call(claimApi.handleClaim, { method: "GET", headers: auth(INGEST) }, late);
+  assert.equal(watch.body.watch.userId, revealed.body.result.reserves[0].userId);
+
+  const stale = await call(claimApi.handleClaim, {
+    method: "POST",
+    headers: auth(ADMIN),
+    body: { action: "next", round: 0 },
+  }, late);
+  assert.equal(stale.statusCode, 200);
+  assert.equal(stale.body.status, "unchanged");
+  assert.equal(stale.body.claim.round, first.body.claim.round);
+
+  const denied = await call(claimApi.handleClaim, { method: "POST", body: { action: "announce" } }, late);
+  assert.equal(denied.statusCode, 401);
+  const ingestDenied = await call(claimApi.handleClaimChat, {
+    method: "POST",
+    headers: auth(ADMIN),
+    body: { platform: "tiktok", userId: "x", messageId: "m", message: "hei", ts: Date.now() },
+  }, late);
+  assert.equal(ingestDenied.statusCode, 401);
+});
+
+test("live draw is automatic, fair and idempotent", async () => {
+  const options = world(Date.parse("2026-12-10T18:00:00+02:00"));
+  await postEntryApi(options, entry({ userId: "winner-secret", handle: "ana", liveId: "l1", messageId: "1" }));
+  await postEntryApi(options, entry({ userId: "reserve-secret", handle: "bogdan", liveId: "l1", messageId: "2" }));
+  const early = await call(api.handleDraw, {
+    method: "POST",
+    headers: auth(ADMIN),
+    body: { action: "live" },
+  }, options);
+  assert.equal(early.body.error, "too_early");
+
+  const late = world(CLOSE + 60 * 1000);
+  late.redis = options.redis;
+  late.env = options.env;
+  const first = await call(api.handleDraw, {
+    method: "POST",
+    headers: auth(ADMIN),
+    body: { action: "live" },
+  }, late);
+  assert.equal(first.statusCode, 200);
+  assert.equal(first.body.status, "revealed");
+  assert.equal(typeof first.body.result.seed, "string");
+  assert.equal(first.body.result.seed.length, 64);
+  const storedCommit = await options.redis.command(["GET", "gta6:commit"]);
+  assert.equal(JSON.parse(storedCommit).hash, await draw.sha256Hex(first.body.result.seed));
+  const pub = await call(api.handleDraw, { method: "GET", url: "/api/giveaway/draw?full=1" }, late);
+  assert.equal(JSON.stringify(pub.body).includes("winner-secret"), false);
+  const againDraw = await draw.drawWinners(pub.body.snapshot.list, pub.body.result.seed, pub.body.snapshot.hash, draw.CAMPAIGN.reserves);
+  assert.equal(againDraw.picks[0].key, pub.body.result.winner.key);
+
+  const second = await call(api.handleDraw, {
+    method: "POST",
+    headers: auth(ADMIN),
+    body: { action: "live" },
+  }, late);
+  assert.equal(second.statusCode, 200);
+  assert.equal(second.body.status, "already_drawn");
+  assert.equal(second.body.result.winner.key, first.body.result.winner.key);
+  assert.equal(second.body.result.seed, first.body.result.seed);
+
+  const claim = await call(claimApi.handleClaim, { method: "GET" }, late);
+  assert.equal(claim.body.claim.status, "waiting");
+  assert.equal(claim.body.claim.handle, first.body.result.winner.handle);
+  assert.equal(claim.body.claim.remainingMs, claimApi.CLAIM_MS);
+});
+
+test("collector can derive claim urls from the entry endpoint", () => {
+  const collector = require("../tools/giveaway-collector/collector");
+  assert.equal(
+    collector.siblingUrl("https://kipzone.ro/api/giveaway/entry", "claim"),
+    "https://kipzone.ro/api/giveaway/claim"
+  );
+  assert.equal(
+    collector.siblingUrl("https://kipzone.ro/api/giveaway/entry", "claim-chat"),
+    "https://kipzone.ro/api/giveaway/claim-chat"
+  );
+  const source = fs.readFileSync(path.join("tools", "giveaway-collector", "collector.js"), "utf8");
+  assert.match(source, /submitClaim/);
+  assert.match(source, /watchClaimLoop/);
+  assert.match(source, /claim-chat/);
 });
