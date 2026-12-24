@@ -96,6 +96,8 @@
   let resultShown = false;
   let claimView = null;
   let clockOffset = 0;
+  let demoNowMs = null;
+  let demoClaimTimers = [];
   let ranked = [];
   let rankFilter = "";
   let viewState = {
@@ -489,7 +491,8 @@
 
   function remainingOf(claim) {
     if (!claim || claim.status !== "waiting") return 0;
-    return Math.max(0, Number(claim.endsMs) - (Date.now() + clockOffset));
+    const now = demoNowMs != null ? demoNowMs : Date.now() + clockOffset;
+    return Math.max(0, Number(claim.endsMs) - now);
   }
 
   function stopClaimTick() {
@@ -808,6 +811,102 @@
     }
   }
 
+  function stopDemoClaim() {
+    demoClaimTimers.forEach((id) => {
+      window.clearTimeout(id);
+      window.clearInterval(id);
+    });
+    demoClaimTimers = [];
+    demoNowMs = null;
+  }
+
+  function laterDemo(fn, ms) {
+    const id = window.setTimeout(fn, ms);
+    demoClaimTimers.push(id);
+    return id;
+  }
+
+  function startDemoClaim(drawn) {
+    const demo = window.GiveawayDemo;
+    stopDemoClaim();
+    const expire = demo.demoClaimMode(window.location.search) === "expire";
+    const speed = expire ? demo.CLAIM_MS / demo.EXPIRE_WALL_MS : 1;
+    const winner = drawn.winner;
+    const reserve = drawn.reservePicks && drawn.reservePicks[0];
+    let startedMs = Date.now();
+    demoNowMs = startedMs;
+
+    function paint(person, round, status, extra) {
+      demoNowMs = startedMs + (Date.now() - wallStart) * speed;
+      renderClaim(demo.claimView(person, round, startedMs, demoNowMs, Object.assign({ status: status }, extra || {})));
+    }
+
+    let wallStart = Date.now();
+    paint(winner, 0, "waiting");
+    const tick = window.setInterval(() => {
+      if (!claimView || !claimView.claim || claimView.claim.status !== "waiting") return;
+      paint(claimView.claim.role === "reserve" ? reserve : winner, claimView.claim.round, "waiting", {
+        history: claimView.claim.history,
+        messages: claimView.claim.messages,
+      });
+    }, 200);
+    demoClaimTimers.push(tick);
+
+    function confirm(person, round, history) {
+      window.clearInterval(tick);
+      const now = startedMs + (Date.now() - wallStart) * speed;
+      demoNowMs = now;
+      const message = {
+        at: new Date(now).toISOString(),
+        ts: now,
+        text: demo.DEMO_REPLY,
+      };
+      renderClaim(demo.claimView(person, round, startedMs, now, {
+        status: "confirmed",
+        messages: [message],
+        confirmedAt: message.at,
+        confirmedText: message.text,
+        history: history || [],
+      }));
+    }
+
+    if (!expire) {
+      laterDemo(() => confirm(winner, 0, []), demo.REPLY_MS);
+      return;
+    }
+
+    laterDemo(() => {
+      window.clearInterval(tick);
+      demoNowMs = startedMs + demo.CLAIM_MS;
+      renderClaim(demo.claimView(winner, 0, startedMs, demoNowMs, { status: "expired" }));
+      laterDemo(() => {
+        if (!reserve) return;
+        const history = [{
+          round: 0,
+          role: "winner",
+          reserveIndex: 0,
+          platform: winner.platform,
+          handle: winner.handle,
+          displayName: winner.displayName,
+          status: "expired",
+        }];
+        startedMs = Date.now();
+        wallStart = Date.now();
+        demoNowMs = startedMs;
+        paint(reserve, 1, "waiting", { history: history });
+        const reserveTick = window.setInterval(() => {
+          if (!claimView || !claimView.claim || claimView.claim.status !== "waiting") return;
+          paint(reserve, 1, "waiting", { history: history });
+        }, 200);
+        demoClaimTimers.push(reserveTick);
+        laterDemo(() => {
+          window.clearInterval(reserveTick);
+          confirm(reserve, 1, history);
+        }, demo.REPLY_MS);
+      }, demo.HOLD_MS);
+    }, demo.EXPIRE_WALL_MS);
+  }
+
   function finishDemo(pack, drawn) {
     revealWinner(drawn.winner);
     result.replaceChildren();
@@ -824,6 +923,7 @@
         winner: { key: drawn.winner.key },
       },
     });
+    startDemoClaim(drawn);
   }
 
   async function runDemo() {
@@ -831,7 +931,7 @@
     const count = demo.demoCount(window.location.search);
     const pinned = demo.demoSeed(window.location.search);
     const pack = await demo.prepare(window.GiveawayDraw, count);
-    showAlert(pack.banner);
+    showAlert(demo.demoBanner(window.location.search));
     const people = document.getElementById("gw-demo-people");
     const entries = document.getElementById("gw-demo-entries");
     const totals = document.getElementById("gw-demo-totals");
@@ -860,6 +960,8 @@
       if (button.disabled) return;
       button.disabled = true;
       stopFx();
+      stopDemoClaim();
+      renderClaim(null);
       const seed = pinned || demo.randomSeed();
       const drawn = await demo.drawWith(window.GiveawayDraw, pack, seed);
       setText(commitEl, drawn.commitHash);

@@ -452,6 +452,26 @@ test("demo mode is local, labelled, and deterministic", async () => {
   assert.equal(demo.isDemo("?demo=true"), false);
   assert.equal(demo.isDemo(""), false);
   assert.equal(demo.BANNER, "SIMULARE – date de test");
+  assert.equal(demo.demoClaimMode("?demo=1"), "reply");
+  assert.equal(demo.demoClaimMode("?demo=1&claim=expire"), "expire");
+  assert.equal(demo.demoClaimMode(""), "");
+  assert.equal(demo.demoBanner("?demo=1"), "SIMULARE – date de test");
+  assert.match(demo.demoBanner("?demo=1&claim=expire"), /SIMULARE – date de test/);
+  assert.match(demo.demoBanner("?demo=1&claim=expire"), /accelerat/);
+  assert.equal(demo.demoQuery("?demo=1&claim=expire"), "demo=1&claim=expire");
+  assert.equal(demo.DEMO_REPLY, "Sunt aici! Mersi mult KipZone 🎉");
+  const waiting = demo.claimView({ platform: "tiktok", handle: "test_mira", displayName: "TEST Mira" }, 0, 1000, 1000);
+  assert.equal(waiting.claim.status, "waiting");
+  assert.equal(waiting.claim.remainingMs, demo.CLAIM_MS);
+  assert.equal(waiting.claim.role, "winner");
+  const confirmed = demo.claimView({ platform: "youtube", handle: "test_omar" }, 1, 1000, 4000, {
+    status: "confirmed",
+    confirmedText: demo.DEMO_REPLY,
+    history: [{ role: "winner", handle: "test_mira", status: "expired" }],
+  });
+  assert.equal(confirmed.claim.role, "reserve");
+  assert.equal(confirmed.claim.confirmedText, demo.DEMO_REPLY);
+  assert.equal(confirmed.claim.history[0].status, "expired");
   assert.equal(demo.RESERVES, 2);
   assert.ok(demo.ROSTER.length >= 25 && demo.ROSTER.length <= 40);
   const platforms = new Set(demo.ROSTER.map((row) => row[0]));
@@ -478,6 +498,13 @@ test("demo mode is local, labelled, and deterministic", async () => {
   const demoStart = page.indexOf("async function runDemo");
   const demoEnd = page.indexOf("const demo = window.GiveawayDemo");
   assert.equal(page.slice(demoStart, demoEnd).includes("fetch("), false);
+  const wheel = fs.readFileSync(path.join("giveaway", "extragere", "wheel.js"), "utf8");
+  const demoRun = wheel.slice(wheel.indexOf("async function runDemo"), wheel.indexOf("function boot"));
+  assert.equal(demoRun.includes("fetch("), false);
+  assert.equal(demoRun.includes("/api/giveaway/"), false);
+  assert.match(wheel, /startDemoClaim/);
+  assert.match(wheel, /renderClaim\(demo\.claimView/);
+  assert.match(wheel, /demoBanner/);
 });
 
 test("demo seeds change the winner and large wheels stay readable", async () => {
