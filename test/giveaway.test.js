@@ -552,6 +552,8 @@ test("pages stay on the site theme and out of the homepage", () => {
   assert.doesNotMatch(wheel, /gw-wheel|gw-pointer|[Rr]oat[aă]/);
   assert.doesNotMatch(wheel, /SHA-256|seed/i);
   assert.equal(fs.readFileSync("index.html", "utf8").includes("/giveaway/admin"), false);
+  assert.match(fs.readFileSync("index.html", "utf8"), /data-giveaway-lock/);
+  assert.match(fs.readFileSync("index.html", "utf8"), /\/giveaway\/lock\.js/);
   assert.equal(fs.readFileSync("sitemap.xml", "utf8").includes("giveaway"), false);
   const config = JSON.parse(fs.readFileSync("vercel.json", "utf8"));
   const giveaway = config.headers.find((item) => item.source === "/giveaway(.*)");
@@ -1063,4 +1065,28 @@ test("collector can derive claim urls from the entry endpoint", () => {
   assert.match(source, /submitClaim/);
   assert.match(source, /watchClaimLoop/);
   assert.match(source, /claim-chat/);
+});
+
+test("giveaway button locks only after the drawing finishes", () => {
+  const lock = require("../giveaway/lock");
+  const close = lock.CLOSE_MS;
+  const fallback = lock.FALLBACK_MS;
+  assert.equal(close, Date.parse("2026-12-24T20:00:00+02:00"));
+  assert.equal(fallback, Date.parse("2026-12-25T00:00:00+02:00"));
+  assert.equal(lock.shouldLock({ now: close - 1, apiOk: true, claimStatus: "confirmed" }), false);
+  assert.equal(lock.shouldLock({ now: close + 1000, apiOk: true, claimStatus: "waiting" }), false);
+  assert.equal(lock.shouldLock({ now: close + 1000, apiOk: true, claimStatus: "expired" }), false);
+  assert.equal(lock.shouldLock({ now: close + 1000, apiOk: true, claimStatus: "confirmed" }), true);
+  assert.equal(lock.shouldLock({ now: close + 1000, apiOk: true, claimStatus: "exhausted" }), true);
+  assert.equal(lock.shouldLock({ now: close + 1000, apiOk: false, claimStatus: "" }), false);
+  assert.equal(lock.shouldLock({ now: fallback, apiOk: false, claimStatus: "" }), true);
+  assert.equal(lock.shouldLock({ now: fallback + 1000, apiOk: true, claimStatus: "waiting" }), false);
+  assert.equal(lock.shouldLock({ now: close - 1, apiOk: false, force: true }), true);
+  assert.equal(lock.forceLock("?gwlock=1", "kipzone.ro"), false);
+  assert.equal(lock.forceLock("?gwlock=1", "kip-zone-preview.vercel.app"), true);
+  assert.equal(lock.forceLock("?gwlock=1", "localhost"), true);
+  assert.equal(lock.LOCK_LABEL, "Giveaway încheiat");
+  const source = fs.readFileSync(path.join("giveaway", "lock.js"), "utf8");
+  assert.match(source, /\/api\/giveaway\/claim/);
+  assert.doesNotMatch(source, /UPSTASH|GIVEAWAY_ADMIN_SECRET/);
 });

@@ -262,6 +262,21 @@ button:focus-visible {
   background: #ff2a2a24;
 }
 
+.btn.is-locked,
+.btn.is-locked:hover,
+.btn.is-locked:active {
+  color: #c8c2b0;
+  border-color: #ffd34f33;
+  background: #101311e6;
+  cursor: not-allowed;
+  pointer-events: none;
+  transform: none;
+}
+
+.btn.is-locked svg {
+  color: #d4bc6a;
+}
+
 .sr-only {
   position: absolute;
   width: 1px;
