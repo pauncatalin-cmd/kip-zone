@@ -1119,8 +1119,16 @@ test("draw state stays light and admin password is checked immediately", async (
   assert.equal(ingest.statusCode, 401);
   const unconfigured = await call(api.handleVerify, { method: "GET", headers: auth(ADMIN) }, { env: {} });
   assert.equal(unconfigured.statusCode, 503);
-  assert.match(fs.readFileSync(path.join("api", "giveaway", "state.js"), "utf8"), /handleState/);
-  assert.match(fs.readFileSync(path.join("api", "giveaway", "verify.js"), "utf8"), /handleVerify/);
+  const drawRoute = fs.readFileSync(path.join("api", "giveaway", "draw.js"), "utf8");
+  assert.match(drawRoute, /handleState/);
+  assert.match(drawRoute, /handleVerify/);
+  const vercel = fs.readFileSync("vercel.json", "utf8");
+  assert.match(vercel, /\/api\/giveaway\/state/);
+  assert.match(vercel, /\/api\/giveaway\/draw\?state=1/);
+  assert.match(vercel, /\/api\/giveaway\/verify/);
+  assert.match(vercel, /\/api\/giveaway\/draw\?verify=1/);
+  assert.equal(fs.existsSync(path.join("api", "giveaway", "state.js")), false);
+  assert.equal(fs.existsSync(path.join("api", "giveaway", "verify.js")), false);
 });
 
 test("collector can derive claim urls from the entry endpoint", () => {
