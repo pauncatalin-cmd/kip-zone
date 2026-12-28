@@ -6,6 +6,7 @@
   if (hasScroll) api.start();
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   const LIVE_MS = 20000;
+  const STATE_MS = 1500;
   const CLAIM_MS = 1000;
   const WAITING_NOTE = "Așteptăm extragerea din 24 decembrie, ora 20:00 (Europa/București).";
   const OPEN_NOTE = "Lista live de acum, cu toți participanții eligibili. Cine are mai multe intrări are mai multe șanse. Se actualizează singură cât timp înscrierile sunt deschise. Animația pornește doar la extragere.";
@@ -41,16 +42,21 @@
       return { mode: "snapshot", spin: Boolean(winner), poll: !winner, people: list };
     }
     if (unavailable || (rosterData && rosterData.configured === false)) {
-      return { mode: "waiting", spin: false, poll: false, people: [] };
+      return { mode: "waiting", spin: false, poll: true, people: [] };
     }
-    const frozen = Boolean(rosterData && rosterData.frozen);
-    const open = !rosterData || rosterData.open !== false;
     return {
       mode: "live",
       spin: false,
-      poll: !frozen && open,
+      poll: true,
       people: livePeople(rosterData),
     };
+  }
+
+  function drawIdOf(drawData) {
+    const result = drawData && drawData.result;
+    if (!result || !result.winner) return "";
+    const hash = (drawData.snapshot && drawData.snapshot.hash) || result.snapshotHash || "";
+    return String(result.at || "") + ":" + String(hash) + ":" + String(result.winner.key || result.winner.handle || "");
   }
 
   function liveNote(view, rosterData) {
@@ -89,11 +95,15 @@
   const rankEntriesEl = document.getElementById("gw-rank-entries");
   let spinToken = 0;
   let pollTimer = 0;
+  let stateTimer = 0;
   let claimTimerId = 0;
   let claimTickId = 0;
   let ticking = false;
+  let watching = false;
   let seen = false;
   let resultShown = false;
+  let shownDrawId = "";
+  let lastFrozen = false;
   let claimView = null;
   let clockOffset = 0;
   let ranked = [];
@@ -627,11 +637,14 @@
       showReel("GTA 6", false);
       if (list) setText(note, WAITING_NOTE);
       resultShown = false;
+      shownDrawId = "";
       renderClaim(null);
       return;
     }
-    if (resultShown) return;
+    const nextId = drawIdOf(data);
+    if (resultShown && (!nextId || nextId === shownDrawId)) return;
     resultShown = true;
+    shownDrawId = nextId;
     result.replaceChildren();
     addRow("Câștigător", personLine(winner, winner.entries || winner.weight));
     (data.result.reserves || []).forEach((reserve, index) => {
@@ -682,6 +695,13 @@
     }
   }
 
+  function stopStatePoll() {
+    if (stateTimer) {
+      window.clearTimeout(stateTimer);
+      stateTimer = 0;
+    }
+  }
+
   function stopClaimPoll() {
     if (claimTimerId) {
       window.clearTimeout(claimTimerId);
@@ -695,6 +715,14 @@
       pollTimer = 0;
       load();
     }, LIVE_MS);
+  }
+
+  function scheduleStatePoll() {
+    if (stateTimer || resultShown) return;
+    stateTimer = window.setTimeout(() => {
+      stateTimer = 0;
+      watchDraw();
+    }, STATE_MS);
   }
 
   function scheduleClaimPoll() {
@@ -770,6 +798,7 @@
         result.replaceChildren();
         addRow("Câștigător", "Încă nu e extras.");
         renderClaim(null);
+        keepPolling = true;
         return;
       }
       showAlert("");
@@ -778,10 +807,12 @@
       setText(seedEl, drawData.result && drawData.result.seed ? drawData.result.seed : "Ascuns până la extragere.");
       if (view.mode === "snapshot") {
         seen = true;
+        lastFrozen = true;
         renderResult(drawData);
         verify(drawData);
         if (drawData.result && drawData.result.winner) {
           stopPolling();
+          stopStatePoll();
           loadClaim();
           return;
         }
@@ -792,9 +823,10 @@
         keepPolling = true;
         return;
       }
+      lastFrozen = Boolean(rosterData && rosterData.frozen);
       renderLive(view, rosterData);
       seen = true;
-      keepPolling = view.poll;
+      keepPolling = Boolean(rosterData && rosterData.open);
     } catch (error) {
       if (!seen) {
         showAlert("Extragerea nu poate fi citită acum. Reîncarcă pagina.");
@@ -805,6 +837,28 @@
       ticking = false;
       if (keepPolling) schedulePoll();
       else stopPolling();
+      if (!resultShown) scheduleStatePoll();
+      else stopStatePoll();
+    }
+  }
+
+  async function watchDraw() {
+    if (resultShown || watching) return;
+    watching = true;
+    try {
+      if (document.hidden) return;
+      const stateResult = await readJson("/api/giveaway/state", "no-store");
+      const state = stateResult.data || {};
+      if (state.revealed || (state.frozen && !lastFrozen) || (state.snapshot && !lastFrozen)) {
+        await load();
+        return;
+      }
+    } catch (error) {
+      /* Keep waiting; the next poll retries after a network blip. */
+    } finally {
+      watching = false;
+      if (!resultShown) scheduleStatePoll();
+      else stopStatePoll();
     }
   }
 
@@ -826,6 +880,62 @@
     });
   }
 
+  async function playDemoDraw(demo, pack, seed, button) {
+    if (resultShown) return;
+    resultShown = true;
+    shownDrawId = seed;
+    stopFx();
+    let drawn;
+    try {
+      drawn = await demo.drawWith(window.GiveawayDraw, pack, seed);
+    } catch (error) {
+      resultShown = false;
+      shownDrawId = "";
+      return;
+    }
+    setText(commitEl, drawn.commitHash);
+    setText(seedEl, drawn.seed);
+    setText(note, "Numele trec pe ecran. Câștigătorul e deja ales de tragerea de test.");
+    showReel("", false);
+    stopStatePoll();
+    spinToWinner(pack.list, drawn.winner, (under) => {
+      showReel("@" + under.handle, false);
+    }, () => {
+      finishDemo(pack, drawn);
+      if (button) {
+        button.disabled = false;
+        button.textContent = "Simularea s-a încheiat";
+      }
+    });
+  }
+
+  async function watchDemoDraw(demo, pack, button) {
+    if (resultShown || watching) return;
+    watching = true;
+    try {
+      if (document.hidden) return;
+      const stored = demo.readDemoDraw();
+      if (stored && stored.seed) {
+        await playDemoDraw(demo, pack, stored.seed, button);
+        return;
+      }
+    } catch (error) {
+      /* Keep waiting for the admin demo draw. */
+    } finally {
+      watching = false;
+      if (!resultShown) scheduleStatePollDemo(demo, pack, button);
+      else stopStatePoll();
+    }
+  }
+
+  function scheduleStatePollDemo(demo, pack, button) {
+    if (stateTimer || resultShown) return;
+    stateTimer = window.setTimeout(() => {
+      stateTimer = 0;
+      watchDemoDraw(demo, pack, button);
+    }, STATE_MS);
+  }
+
   async function runDemo() {
     const demo = window.GiveawayDemo;
     const count = demo.demoCount(window.location.search);
@@ -840,13 +950,11 @@
     if (entries) entries.textContent = String(pack.entries);
     if (totals) totals.hidden = false;
     if (actions) actions.hidden = false;
-    setText(commitEl, pinned ? await window.GiveawayDraw.sha256Hex(pinned) : "Se calculează la fiecare pornire.");
+    setText(commitEl, pinned ? await window.GiveawayDraw.sha256Hex(pinned) : "Se calculează la extragerea din admin.");
     setText(snapshotEl, pack.snapshotHash);
-    setText(seedEl, pinned ? pinned : "Un cod nou la fiecare pornire.");
-    setText(note, pack.participants > 40
-      ? "Simulare cu " + pack.participants + " nume de test. Cine are mai multe intrări are mai multe șanse."
-      : "Simulare cu nume de test. La fiecare pornire iese alt câștigător.");
-    if (pinned) setText(note, "Simulare. Adresa reia același rezultat.");
+    setText(seedEl, pinned ? pinned : "Apare după extragerea din admin.");
+    setText(note, "Simulare. Așteptăm „Extrage câștigătorul” din admin. Roata pornește singură, fără refresh.");
+    if (pinned) setText(note, "Simulare. Adresa reia același rezultat după extragerea din admin.");
     result.replaceChildren();
     addRow("Câștigător", "Încă nu este extras.");
     const query = demo.demoQuery(window.location.search);
@@ -855,25 +963,37 @@
     idleReel(pack.list);
     setRanked(pack.list);
     const button = document.getElementById("gw-demo-start");
-    if (!button) return;
-    button.addEventListener("click", async () => {
-      if (button.disabled) return;
+    if (button) {
+      button.textContent = "Așteaptă extragerea din admin";
       button.disabled = true;
-      stopFx();
-      const seed = pinned || demo.randomSeed();
-      const drawn = await demo.drawWith(window.GiveawayDraw, pack, seed);
-      setText(commitEl, drawn.commitHash);
-      setText(seedEl, drawn.seed);
-      setText(note, "Numele trec pe ecran. Câștigătorul e deja ales de tragerea de test.");
-      showReel("", false);
-      spinToWinner(pack.list, drawn.winner, (under) => {
-        showReel("@" + under.handle, false);
-      }, () => {
-        finishDemo(pack, drawn);
-        button.disabled = false;
-        button.textContent = pinned ? "Repetă același rezultat" : "Pornește din nou";
+      button.addEventListener("click", async () => {
+        if (button.disabled || resultShown) return;
+        const seed = pinned || demo.randomSeed();
+        demo.writeDemoDraw({ seed: seed, drawId: seed });
+        await playDemoDraw(demo, pack, seed, button);
       });
+    }
+    try {
+      if (typeof BroadcastChannel === "function") {
+        const channel = new BroadcastChannel(demo.CHANNEL);
+        channel.addEventListener("message", (event) => {
+          const data = event && event.data;
+          if (data && data.drawn && data.seed) playDemoDraw(demo, pack, data.seed, button);
+        });
+      }
+    } catch (error) {
+      /* Polling localStorage still picks up the admin draw. */
+    }
+    window.addEventListener("storage", (event) => {
+      if (!event || event.key !== demo.DRAW_KEY) return;
+      watchDemoDraw(demo, pack, button);
     });
+    const existing = demo.readDemoDraw();
+    if (existing && existing.seed) {
+      await playDemoDraw(demo, pack, existing.seed, button);
+      return;
+    }
+    watchDemoDraw(demo, pack, button);
   }
 
     function boot() {
@@ -892,6 +1012,12 @@
           event.preventDefault();
         });
       }
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden || resultShown) return;
+        if (window.GiveawayDemo && window.GiveawayDemo.isDemo(window.location.search)) return;
+        stopStatePoll();
+        watchDraw();
+      });
       if (window.GiveawayDemo && window.GiveawayDemo.isDemo(window.location.search)) {
         runDemo();
         return;
@@ -905,6 +1031,7 @@
 
   return {
     LIVE_MS: LIVE_MS,
+    STATE_MS: STATE_MS,
     CLAIM_MS: CLAIM_MS,
     WAITING_NOTE: WAITING_NOTE,
     OPEN_NOTE: OPEN_NOTE,
@@ -912,6 +1039,7 @@
     EMPTY_NOTE: EMPTY_NOTE,
     SHOW_NOTE: SHOW_NOTE,
     plan: plan,
+    drawIdOf: drawIdOf,
     livePeople: livePeople,
     liveNote: liveNote,
     start: start,

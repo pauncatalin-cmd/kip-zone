@@ -8,6 +8,7 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   const STORAGE_KEY = "kipzone.giveaway.adminSecret";
   const EXPORT_NAME = "gta6-entries.csv";
+  const WRONG_PASSWORD = "Parolă greșită";
   const ENDPOINTS = {
     stats: "/api/giveaway/stats",
     draw: "/api/giveaway/draw",
@@ -15,6 +16,7 @@
     ban: "/api/giveaway/ban",
     unban: "/api/giveaway/unban",
     export: "/api/giveaway/export",
+    verify: "/api/giveaway/verify",
   };
   const CONFIRM = {
     freeze: "Îngheți lista de înscrieri? După freeze nu mai intră mesaje noi. Serverul acceptă freeze-ul începând cu 24 decembrie 2026, ora 20:00, Europa/București (19:00 în Germania).",
@@ -51,10 +53,21 @@
 
   function failureText(response, data, fallback) {
     const fromApi = data && typeof data.message === "string" ? data.message.trim() : "";
-    if (response && response.status === 401 && (!fromApi || fromApi === "Neautorizat.")) {
-      return "Neautorizat. Parola nu se potrivește cu GIVEAWAY_ADMIN_SECRET.";
+    if (response && response.status === 401) {
+      return WRONG_PASSWORD;
     }
     return fromApi || fallback;
+  }
+
+  function loginFailureText(response, data) {
+    if (response && response.status === 401) return WRONG_PASSWORD;
+    const fromApi = data && typeof data.message === "string" ? data.message.trim() : "";
+    return fromApi || "Parola nu a putut fi verificată. Încearcă din nou.";
+  }
+
+  function isDemoSearch(search) {
+    const demo = (typeof globalThis !== "undefined" && globalThis.GiveawayDemo) || null;
+    return Boolean(demo && typeof demo.isDemo === "function" && demo.isDemo(search));
   }
 
   function countOf(primary, secondary) {
@@ -145,6 +158,8 @@
     let claimTick = 0;
     let claimView = null;
     let clockOffset = 0;
+    let unlocked = false;
+    const demoMode = isDemoSearch(view.location && view.location.search);
 
     function $(id) {
       return doc.getElementById(id);
@@ -204,18 +219,82 @@
     }
 
     function showPanel(on) {
+      unlocked = Boolean(on);
       const panel = $("admin-panel");
       if (panel) panel.hidden = !on;
+      const demoBanner = $("admin-demo-banner");
+      const demoActions = $("admin-demo-actions");
+      if (demoBanner) demoBanner.hidden = !(on && demoMode);
+      if (demoActions) demoActions.hidden = !(on && demoMode);
+      const liveLink = $("admin-open-draw");
+      if (liveLink && demoMode && view.GiveawayDemo) {
+        liveLink.href = "/giveaway/extragere/?" + view.GiveawayDemo.demoQuery(view.location.search);
+      }
     }
 
     function requireSecret(statusEl) {
       const secret = readSecret();
-      if (!secret) {
+      if (!secret || !unlocked) {
         setStatus(statusEl, "Salvează mai întâi parola (GIVEAWAY_ADMIN_SECRET).", "error");
         showPanel(false);
         return "";
       }
       return secret;
+    }
+
+    async function verifySecret(secret) {
+      const result = await requestJson(ENDPOINTS.verify, secret);
+      return result;
+    }
+
+    async function unlockWithSecret(secret, statusEl) {
+      setStatus(statusEl, "Se verifică parola…", "");
+      try {
+        const result = await verifySecret(secret);
+        if (!result.response.ok || !result.data || result.data.ok === false) {
+          try {
+            clearSecret();
+          } catch (error) {
+            /* Keep the form locked even if storage is blocked. */
+          }
+          showPanel(false);
+          stopClaimWatch();
+          setStatus(statusEl, loginFailureText(result.response, result.data), "error");
+          return false;
+        }
+        try {
+          writeSecret(secret);
+        } catch (error) {
+          setStatus(statusEl, "Browserul nu a putut păstra parola în acest tab.", "error");
+          showPanel(false);
+          return false;
+        }
+        showPanel(true);
+        setStatus(statusEl, demoMode ? "Parola e corectă. Ești în simulare: extragerea nu atinge datele reale." : "Parola e corectă. Uneltele de admin sunt deblocate.", "ok");
+        if (demoMode) refreshDemo();
+        else {
+          refresh();
+          watchClaim();
+        }
+        return true;
+      } catch (error) {
+        showPanel(false);
+        setStatus(statusEl, "Nu m-am putut conecta. Încearcă din nou.", "error");
+        return false;
+      }
+    }
+
+    function refreshDemo() {
+      const demo = view.GiveawayDemo;
+      const stored = demo && demo.readDemoDraw ? demo.readDemoDraw() : null;
+      const phase = $("admin-phase");
+      const winner = $("admin-winner");
+      const configured = $("admin-configured");
+      if (configured) configured.textContent = "Simulare";
+      if (phase) phase.textContent = stored ? "Câștigător extras" : "Simulare";
+      if (winner) winner.textContent = stored ? "Câștigătorul de simulare e trimis spre pagina extragerii." : "Încă nu e extras.";
+      syncLiveButton(Boolean(stored));
+      setStatus($("admin-status-note"), "Simulare locală. Datele reale nu sunt citite.", "ok");
     }
 
     function render(stats, draw) {
@@ -358,6 +437,10 @@
     async function postAction(url, body, statusEl, success) {
       const secret = requireSecret(statusEl);
       if (!secret) return;
+      if (demoMode) {
+        setStatus(statusEl, "În simulare nu se modifică datele reale. Folosește „Extrage câștigătorul”.", "error");
+        return;
+      }
       const ticket = ++generation;
       begin();
       setStatus(statusEl, "Se trimite…", "");
@@ -387,25 +470,20 @@
 
     const authForm = $("admin-auth");
     if (authForm) {
-      authForm.addEventListener("submit", (event) => {
+      authForm.addEventListener("submit", async (event) => {
         event.preventDefault();
         const input = $("admin-secret");
+        const submit = authForm.querySelector("button[type='submit']");
         const value = input ? input.value.trim() : "";
         if (!value) {
           setStatus($("admin-auth-status"), "Introdu GIVEAWAY_ADMIN_SECRET.", "error");
+          showPanel(false);
           return;
         }
-        try {
-          writeSecret(value);
-        } catch (error) {
-          setStatus($("admin-auth-status"), "Browserul nu a putut păstra parola în acest tab.", "error");
-          return;
-        }
-        if (input) input.value = "";
-        showPanel(true);
-        setStatus($("admin-auth-status"), "Parola e salvată în acest tab. Nu e scrisă în pagină.", "ok");
-        refresh();
-        watchClaim();
+        if (submit) submit.disabled = true;
+        const ok = await unlockWithSecret(value, $("admin-auth-status"));
+        if (submit) submit.disabled = false;
+        if (ok && input) input.value = "";
       });
     }
 
@@ -422,23 +500,75 @@
         }
         showPanel(false);
         stopClaimWatch();
+        unlocked = false;
         setStatus($("admin-auth-status"), "Parola a fost ștearsă din acest tab.", "ok");
       });
     }
 
     const refreshButton = $("admin-refresh");
-    if (refreshButton) refreshButton.addEventListener("click", refresh);
+    if (refreshButton) refreshButton.addEventListener("click", () => {
+      if (demoMode) refreshDemo();
+      else refresh();
+    });
+
+    async function runDemoDraw(statusEl) {
+      const demo = view.GiveawayDemo;
+      const math = view.GiveawayDraw;
+      if (!demo || !math) {
+        setStatus(statusEl, "Simularea nu s-a încărcat. Reîncarcă pagina.", "error");
+        return;
+      }
+      const existing = demo.readDemoDraw();
+      if (existing) {
+        refreshDemo();
+        setStatus(statusEl, "Câștigătorul de simulare era deja extras. Pagina extragerii îl poate arăta fără refresh.", "ok");
+        return;
+      }
+      setStatus(statusEl, "Se extrage simularea…", "");
+      try {
+        const count = demo.demoCount(view.location.search);
+        const pack = await demo.prepare(math, count);
+        const seed = demo.demoSeed(view.location.search) || demo.randomSeed();
+        const drawn = await demo.drawWith(math, pack, seed);
+        demo.writeDemoDraw({ seed: drawn.seed, drawId: drawn.seed, at: new Date().toISOString() });
+        refreshDemo();
+        const who = drawn.winner ? " @" + String(drawn.winner.handle || "").replace(/^@+/, "") + "." : "";
+        setStatus(statusEl, "Câștigătorul de simulare a fost extras." + who + " Pagina extragerii pornește singură roata.", "ok");
+      } catch (error) {
+        setStatus(statusEl, "Simularea nu a putut porni. Încearcă din nou.", "error");
+      }
+    }
 
     const liveDraw = $("admin-live-draw");
     if (liveDraw) {
       liveDraw.addEventListener("click", () => {
         const statusEl = $("admin-live-status");
         if (liveDraw.disabled) return;
+        if (!requireSecret(statusEl)) return;
+        if (demoMode) {
+          runDemoDraw(statusEl);
+          return;
+        }
         postAction(ENDPOINTS.draw, drawPayload("live"), statusEl, (data) => {
           const who = data && data.result && data.result.winner ? " " + personText(data.result.winner) + "." : "";
           const again = data && data.status === "already_drawn";
           setStatus(statusEl, (again ? "Câștigătorul era deja extras." : "Câștigătorul a fost extras.") + who + " Cele 3 minute au pornit.", "ok");
         });
+      });
+    }
+
+    const demoReset = $("admin-demo-reset");
+    if (demoReset) {
+      demoReset.addEventListener("click", () => {
+        if (!demoMode || !view.GiveawayDemo) return;
+        view.GiveawayDemo.clearDemoDraw();
+        const liveBtn = $("admin-live-draw");
+        if (liveBtn) {
+          liveBtn.disabled = false;
+          liveBtn.textContent = "Extrage câștigătorul";
+        }
+        refreshDemo();
+        setStatus($("admin-live-status"), "Simularea a fost resetată. Poți extrage din nou.", "ok");
       });
     }
 
@@ -606,6 +736,10 @@
         const statusEl = $("admin-export-status");
         const secret = requireSecret(statusEl);
         if (!secret) return;
+        if (demoMode) {
+          setStatus(statusEl, "În simulare nu se exportă date reale.", "error");
+          return;
+        }
         const ticket = ++generation;
         begin();
         setStatus(statusEl, "Se pregătește CSV-ul…", "");
@@ -646,13 +780,11 @@
       });
     }
 
+    showPanel(false);
     if (readSecret()) {
-      showPanel(true);
-      setStatus($("admin-auth-status"), "Parola e deja în acest tab.", "ok");
-      refresh();
-      watchClaim();
+      setStatus($("admin-auth-status"), "Se verifică parola din acest tab…", "");
+      unlockWithSecret(readSecret(), $("admin-auth-status"));
     } else {
-      showPanel(false);
       setStatus($("admin-auth-status"), "Lipește GIVEAWAY_ADMIN_SECRET, apoi salveaz-o.", "");
     }
   }
@@ -660,6 +792,7 @@
   return {
     STORAGE_KEY: STORAGE_KEY,
     EXPORT_NAME: EXPORT_NAME,
+    WRONG_PASSWORD: WRONG_PASSWORD,
     ENDPOINTS: ENDPOINTS,
     CONFIRM: CONFIRM,
     randomSeedHex: randomSeedHex,
@@ -667,6 +800,8 @@
     drawPayload: drawPayload,
     banPayload: banPayload,
     failureText: failureText,
+    loginFailureText: loginFailureText,
+    isDemoSearch: isDemoSearch,
     describeStatus: describeStatus,
     personText: personText,
     winnerLine: winnerLine,

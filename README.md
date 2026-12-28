@@ -29,13 +29,15 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 
 ## Extragerea, pe scurt
 
-Pe live, în `/giveaway/admin/`, apeși un singur buton: **Extrage câștigătorul**. Serverul generează singur codul de extragere, închide lista, alege câștigătorul și rezervele cu aceeași tragere verificabilă ca înainte, anunță câștigătorul pe `/giveaway/extragere/` și pornește cele 3 minute. A doua apăsare nu reface tragerea.
+Pe live, în `/giveaway/admin/`, apeși un singur buton: **Extrage câștigătorul**. Serverul generează singur codul de extragere, închide lista, alege câștigătorul și rezervele cu aceeași tragere verificabilă ca înainte, anunță câștigătorul pe `/giveaway/extragere/` și pornește cele 3 minute. A doua apăsare nu reface tragerea. Pagina extragerii, dacă e deja deschisă, citește `GET /api/giveaway/state` la fiecare 1,5 secunde și pornește singură roata, fără refresh.
 
 Dacă persoana anunțată nu scrie în chat de pe contul extras, după expirare pagina arată „Timpul a expirat”, apoi trece automat la rezerva următoare, cu 3 minute noi. Dacă nu mai sunt rezerve, adminul vede mesajul că nimeni nu a confirmat.
 
 Pașii manuali de commit, freeze, reveal, seed, confirmare și trecere la rezervă rămân în **Avansat**, doar dacă ceva nu merge. CSV-ul cu ID-urile interne este `GET /api/giveaway/export`. Nu îl publica.
 
-Lipești `GIVEAWAY_ADMIN_SECRET` în câmpul de parolă. Rămâne în sessionStorage, doar în tab-ul curent, până la „Deconectare / Șterge parola”.
+Lipești `GIVEAWAY_ADMIN_SECRET` în câmpul de parolă. Pagina o verifică imediat la `GET /api/giveaway/verify`. Dacă e greșită, apare „Parolă greșită” și uneltele rămân ascunse. Dacă e corectă, rămâne în sessionStorage, doar în tab-ul curent, până la „Deconectare / Șterge parola”.
+
+Simulare fără date reale: deschide `/giveaway/admin/?demo=1` și `/giveaway/extragere/?demo=1`. După parola corectă, apeși **Extrage câștigătorul** în admin; roata din celălalt tab pornește singură.
 
 Ban și unban: `POST /api/giveaway/ban` și `POST /api/giveaway/unban`, cu `{"platform":"tiktok","userId":"..."}`. Fă-le înainte de freeze.
 

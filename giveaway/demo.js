@@ -8,6 +8,8 @@
   const BANNER = "SIMULARE – date de test";
   const SEED = "demo-test-seed-kipzone-gta6-nu-este-real";
   const RESERVES = 2;
+  const DRAW_KEY = "kipzone.giveaway.demoDraw";
+  const CHANNEL = "kipzone.giveaway.demo";
   const ROSTER = [
     ["tiktok", "test_mira", 18],
     ["tiktok", "test_andrei", 7],
@@ -72,6 +74,75 @@
     if (params.get("n")) out.set("n", params.get("n"));
     if (params.get("seed")) out.set("seed", params.get("seed"));
     return out.toString();
+  }
+
+  function storageOf(storage) {
+    if (storage) return storage;
+    try {
+      return typeof localStorage !== "undefined" ? localStorage : null;
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function readDemoDraw(storage) {
+    const store = storageOf(storage);
+    if (!store || typeof store.getItem !== "function") return null;
+    try {
+      const raw = store.getItem(DRAW_KEY);
+      if (!raw) return null;
+      const data = JSON.parse(raw);
+      if (!data || data.drawn !== true) return null;
+      const seed = typeof data.seed === "string" ? data.seed.trim() : "";
+      if (!seed) return null;
+      return {
+        drawn: true,
+        seed: seed,
+        at: data.at || null,
+        drawId: typeof data.drawId === "string" && data.drawId ? data.drawId : seed,
+      };
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function writeDemoDraw(payload, storage) {
+    const store = storageOf(storage);
+    if (!store || typeof store.setItem !== "function") return null;
+    const seed = payload && typeof payload.seed === "string" ? payload.seed.trim() : "";
+    if (!seed) return null;
+    const record = {
+      drawn: true,
+      seed: seed,
+      at: payload.at || new Date().toISOString(),
+      drawId: payload.drawId || seed,
+    };
+    store.setItem(DRAW_KEY, JSON.stringify(record));
+    try {
+      if (typeof BroadcastChannel === "function") {
+        const channel = new BroadcastChannel(CHANNEL);
+        channel.postMessage(record);
+        channel.close();
+      }
+    } catch (error) {
+      /* Other tabs still see the localStorage write. */
+    }
+    return record;
+  }
+
+  function clearDemoDraw(storage) {
+    const store = storageOf(storage);
+    if (!store || typeof store.removeItem !== "function") return;
+    store.removeItem(DRAW_KEY);
+    try {
+      if (typeof BroadcastChannel === "function") {
+        const channel = new BroadcastChannel(CHANNEL);
+        channel.postMessage({ drawn: false });
+        channel.close();
+      }
+    } catch (error) {
+      /* Clearing localStorage is enough for the next poll. */
+    }
   }
 
   function randomSeed() {
@@ -165,10 +236,15 @@
     SEED: SEED,
     RESERVES: RESERVES,
     ROSTER: ROSTER,
+    DRAW_KEY: DRAW_KEY,
+    CHANNEL: CHANNEL,
     isDemo: isDemo,
     demoCount: demoCount,
     demoSeed: demoSeed,
     demoQuery: demoQuery,
+    readDemoDraw: readDemoDraw,
+    writeDemoDraw: writeDemoDraw,
+    clearDemoDraw: clearDemoDraw,
     randomSeed: randomSeed,
     generatedRoster: generatedRoster,
     prepare: prepare,

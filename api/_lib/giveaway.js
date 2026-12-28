@@ -592,6 +592,75 @@ function requireAdmin(req, env) {
   return null;
 }
 
+function drawIdOf(reveal) {
+  if (!reveal) return null;
+  return String(reveal.at || "") + ":" + String(reveal.snapshotHash || "") + ":" + String(reveal.winnerKey || "");
+}
+
+async function readDrawState(redis, now) {
+  const closed = await isClosed(redis);
+  const snapshot = Boolean(await redis.command(["GET", KEY.snapshot]));
+  const reveal = parseStored(await redis.command(["GET", KEY.reveal]));
+  const state = windowState(now, closed);
+  return {
+    ok: true,
+    configured: true,
+    open: state.open,
+    frozen: closed,
+    snapshot: snapshot,
+    revealed: Boolean(reveal),
+    drawId: drawIdOf(reveal),
+    at: reveal && reveal.at ? reveal.at : null,
+  };
+}
+
+async function handleState(req, res, overrides) {
+  try {
+    if (method(req) !== "GET") {
+      sendJson(res, 405, { ok: false, error: "method", message: "Folosește GET." });
+      return;
+    }
+    const redis = await redisOf(overrides);
+    if (!redis.ok) {
+      const body = notConfigured(redis).body;
+      body.configured = false;
+      body.open = false;
+      body.frozen = false;
+      body.snapshot = false;
+      body.revealed = false;
+      body.drawId = null;
+      body.at = null;
+      sendJson(res, 503, body);
+      return;
+    }
+    sendJson(res, 200, await readDrawState(redis.client, nowOf(overrides)));
+  } catch (error) {
+    sendJson(res, 502, { ok: false, error: "redis", message: "Starea extragerii nu a putut fi citită. Încearcă din nou." });
+  }
+}
+
+async function handleVerify(req, res, overrides) {
+  try {
+    const verb = method(req);
+    if (verb !== "GET" && verb !== "POST") {
+      sendJson(res, 405, { ok: false, error: "method", message: "Folosește GET sau POST." });
+      return;
+    }
+    const denied = requireAdmin(req, envOf(overrides));
+    if (denied) {
+      if (denied.status === 401) {
+        sendJson(res, 401, { ok: false, error: "unauthorized", message: "Parolă greșită" });
+        return;
+      }
+      sendJson(res, denied.status, denied.body);
+      return;
+    }
+    sendJson(res, 200, { ok: true });
+  } catch (error) {
+    sendJson(res, 500, { ok: false, error: "verify", message: "Parola nu a putut fi verificată. Încearcă din nou." });
+  }
+}
+
 async function handleEntry(req, res, overrides) {
   try {
     if (method(req) !== "POST") {
@@ -1071,6 +1140,8 @@ module.exports = {
   handleRoster,
   ROSTER_CACHE,
   handleDraw,
+  handleState,
+  handleVerify,
   handleExport,
   validateEntry,
   buildSnapshot,
