@@ -463,6 +463,18 @@ test("demo mode is local, labelled, and deterministic", async () => {
   const source = fs.readFileSync(path.join("giveaway", "demo.js"), "utf8");
   assert.equal(source.includes("fetch("), false);
   assert.equal(source.includes("UPSTASH"), false);
+  const memory = {
+    data: {},
+    getItem(key) { return Object.prototype.hasOwnProperty.call(this.data, key) ? this.data[key] : null; },
+    setItem(key, value) { this.data[key] = String(value); },
+    removeItem(key) { delete this.data[key]; },
+  };
+  assert.equal(demo.readDemoDraw(memory), null);
+  const written = demo.writeDemoDraw({ seed: "demo-seed-1", drawId: "demo-seed-1" }, memory);
+  assert.equal(written.drawn, true);
+  assert.equal(demo.readDemoDraw(memory).seed, "demo-seed-1");
+  demo.clearDemoDraw(memory);
+  assert.equal(demo.readDemoDraw(memory), null);
   const first = await demo.build(draw);
   const second = await demo.build(draw);
   assert.equal(first.participants, demo.ROSTER.length);
@@ -651,6 +663,7 @@ test("roster lists every eligible participant and stays cacheable", async () => 
 
 test("wheel uses the live roster until reveal and does not spin early", () => {
   assert.ok(wheelPage.LIVE_MS >= 15000 && wheelPage.LIVE_MS <= 30000);
+  assert.ok(wheelPage.STATE_MS >= 1000 && wheelPage.STATE_MS <= 2000);
   const roster = {
     ok: true,
     configured: true,
@@ -679,7 +692,7 @@ test("wheel uses the live roster until reveal and does not spin early", () => {
   const idle = wheelPage.plan(draw, idleRoster);
   assert.equal(idle.mode, "live");
   assert.equal(idle.spin, false);
-  assert.equal(idle.poll, false);
+  assert.equal(idle.poll, true);
   assert.match(wheelPage.liveNote(idle, idleRoster), /nu sunt deschise/);
   const empty = wheelPage.plan(draw, { ok: true, open: true, frozen: false, roster: [] });
   assert.equal(empty.people.length, 0);
@@ -703,6 +716,12 @@ test("wheel uses the live roster until reveal and does not spin early", () => {
   assert.equal(revealed.poll, false);
   const source = fs.readFileSync(path.join("giveaway", "extragere", "wheel.js"), "utf8");
   assert.match(source, /\/api\/giveaway\/roster/);
+  assert.match(source, /\/api\/giveaway\/state/);
+  assert.match(source, /watchDraw/);
+  assert.equal(wheelPage.drawIdOf({
+    snapshot: { hash: "abc" },
+    result: { at: "t1", winner: { key: "k", handle: "ana" } },
+  }), "t1:abc:k");
   const renderLive = source.slice(source.indexOf("function renderLive"), source.indexOf("async function readJson"));
   assert.equal(renderLive.includes("spinToWinner"), false);
   assert.equal(renderLive.includes("spinSlices"), false);
@@ -758,6 +777,9 @@ test("admin page stays private and off the public site", () => {
   assert.match(adminHtml, /<summary>Avansat<\/summary>/);
   assert.match(adminHtml, /Nu mai sunt rezerve/);
   assert.match(adminHtml, /href="\/giveaway\/extragere\/"/);
+  assert.match(adminHtml, /id="admin-demo-banner"/);
+  assert.match(adminHtml, /Resetează simularea/);
+  assert.match(adminHtml, /src="\/giveaway\/demo\.js/);
   assert.match(adminHtml, /value="tiktok"/);
   assert.match(adminHtml, /value="youtube"/);
   assert.match(adminHtml, />Ban</);
@@ -780,6 +802,8 @@ test("admin page stays private and off the public site", () => {
   assert.match(adminJs, /\/api\/giveaway\/unban/);
   assert.match(adminJs, /\/api\/giveaway\/export/);
   assert.match(adminJs, /\/api\/giveaway\/claim/);
+  assert.match(adminJs, /\/api\/giveaway\/verify/);
+  assert.match(adminJs, /Parolă greșită/);
   assert.doesNotMatch(adminJs, /Bearer\s+[A-Za-z0-9]{16,}/);
 
   const seed = adminPage.randomSeedHex();
@@ -797,8 +821,11 @@ test("admin page stays private and off the public site", () => {
   assert.equal(adminPage.EXPORT_NAME, "gta6-entries.csv");
   assert.equal(adminPage.STORAGE_KEY, "kipzone.giveaway.adminSecret");
   assert.equal(adminPage.failureText({ status: 409 }, { message: "Lista este deja înghețată." }, "x"), "Lista este deja înghețată.");
-  assert.match(adminPage.failureText({ status: 401 }, { message: "Neautorizat." }, "x"), /^Neautorizat/);
+  assert.equal(adminPage.failureText({ status: 401 }, { message: "Neautorizat." }, "x"), "Parolă greșită");
+  assert.equal(adminPage.loginFailureText({ status: 401 }, { message: "Neautorizat." }), "Parolă greșită");
+  assert.equal(adminPage.WRONG_PASSWORD, "Parolă greșită");
   assert.equal(adminPage.failureText({ status: 500 }, {}, "Încearcă din nou."), "Încearcă din nou.");
+  assert.equal(adminPage.ENDPOINTS.verify, "/api/giveaway/verify");
   const open = adminPage.describeStatus({
     ok: true,
     configured: true,
@@ -1049,6 +1076,59 @@ test("live draw is automatic, fair and idempotent", async () => {
   assert.equal(claim.body.claim.status, "waiting");
   assert.equal(claim.body.claim.handle, first.body.result.winner.handle);
   assert.equal(claim.body.claim.remainingMs, claimApi.CLAIM_MS);
+
+  const state = await call(api.handleState, { method: "GET" }, late);
+  assert.equal(state.statusCode, 200);
+  assert.equal(state.body.revealed, true);
+  assert.equal(state.body.frozen, true);
+  assert.equal(typeof state.body.drawId, "string");
+  assert.equal(state.headers["cache-control"], "no-store");
+  assert.equal(JSON.stringify(state.body).includes("winner-secret"), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(state.body, "result"), false);
+});
+
+test("draw state stays light and admin password is checked immediately", async () => {
+  const options = world(Date.parse("2026-12-10T18:00:00+02:00"));
+  await postEntryApi(options, entry({ userId: "secret-user", handle: "ana", messageId: "s1" }));
+  const before = await call(api.handleState, { method: "GET" }, options);
+  assert.equal(before.statusCode, 200);
+  assert.equal(before.body.ok, true);
+  assert.equal(before.body.revealed, false);
+  assert.equal(before.body.drawId, null);
+  assert.equal(before.body.open, true);
+  assert.equal(JSON.stringify(before.body).includes("secret-user"), false);
+  assert.equal(JSON.stringify(before.body).includes("roster"), false);
+
+  const missing = await call(api.handleState, { method: "GET" }, { env: {} });
+  assert.equal(missing.statusCode, 503);
+  assert.equal(missing.body.revealed, false);
+
+  const posted = await call(api.handleState, { method: "POST" }, options);
+  assert.equal(posted.statusCode, 405);
+
+  const noAuth = await call(api.handleVerify, { method: "GET" }, options);
+  assert.equal(noAuth.statusCode, 401);
+  assert.equal(noAuth.body.message, "Parolă greșită");
+  const wrong = await call(api.handleVerify, { method: "POST", headers: auth("wrong-password") }, options);
+  assert.equal(wrong.statusCode, 401);
+  assert.equal(wrong.body.message, "Parolă greșită");
+  const ok = await call(api.handleVerify, { method: "GET", headers: auth(ADMIN) }, options);
+  assert.equal(ok.statusCode, 200);
+  assert.equal(ok.body.ok, true);
+  const ingest = await call(api.handleVerify, { method: "GET", headers: auth(INGEST) }, options);
+  assert.equal(ingest.statusCode, 401);
+  const unconfigured = await call(api.handleVerify, { method: "GET", headers: auth(ADMIN) }, { env: {} });
+  assert.equal(unconfigured.statusCode, 503);
+  const drawRoute = fs.readFileSync(path.join("api", "giveaway", "draw.js"), "utf8");
+  assert.match(drawRoute, /handleState/);
+  assert.match(drawRoute, /handleVerify/);
+  const vercel = fs.readFileSync("vercel.json", "utf8");
+  assert.match(vercel, /\/api\/giveaway\/state/);
+  assert.match(vercel, /\/api\/giveaway\/draw\?state=1/);
+  assert.match(vercel, /\/api\/giveaway\/verify/);
+  assert.match(vercel, /\/api\/giveaway\/draw\?verify=1/);
+  assert.equal(fs.existsSync(path.join("api", "giveaway", "state.js")), false);
+  assert.equal(fs.existsSync(path.join("api", "giveaway", "verify.js")), false);
 });
 
 test("collector can derive claim urls from the entry endpoint", () => {

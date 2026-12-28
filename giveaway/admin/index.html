@@ -11,7 +11,7 @@
 <link rel="icon" href="/assets/favicon-32.png?v=brand-20261116" type="image/png" sizes="32x32">
 <link rel="icon" href="/assets/favicon-16.png?v=brand-20261116" type="image/png" sizes="16x16">
 <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png?v=brand-20261116">
-<link rel="stylesheet" href="/style.css?v=gta6-claim-20261223">
+<link rel="stylesheet" href="/style.css?v=gta6-live-20261228">
 </head>
 <body>
 <a class="skip" href="#main">Sari la conținut</a>
@@ -22,6 +22,7 @@
     <p class="eyebrow"><span class="status-light"></span> Doar organizatorul</p>
     <h1>Admin GTA 6</h1>
     <p class="lede">Pagina nu e în meniu. Parola rămâne în acest tab până apeși „Deconectare / Șterge parola” sau închizi tab-ul. Nu e scrisă în pagină.</p>
+    <p id="admin-demo-banner" class="gw-alert" hidden>SIMULARE – date de test. Extragerea de aici nu atinge datele reale.</p>
 
     <h2>Parolă</h2>
     <h3><label for="admin-secret">GIVEAWAY_ADMIN_SECRET</label></h3>
@@ -52,7 +53,11 @@
         </dl>
         <p class="gw-alert" id="admin-claim-exhausted" hidden>Nu mai sunt rezerve. Nimeni nu a confirmat în chat.</p>
         <p class="gw-actions">
-          <a class="btn" href="/giveaway/extragere/"><span>Deschide extragerea live</span></a>
+          <a class="btn" id="admin-open-draw" href="/giveaway/extragere/"><span>Deschide extragerea live</span></a>
+        </p>
+        <p class="gw-actions" id="admin-demo-actions" hidden>
+          <a class="btn" id="admin-demo-open" href="/giveaway/extragere/?demo=1"><span>Deschide extragerea de simulare</span></a>
+          <button class="btn" id="admin-demo-reset" type="button">Resetează simularea</button>
         </p>
       </section>
 
@@ -149,6 +154,8 @@
 <noscript>
   <p class="gw-alert">Activează JavaScript ca să folosești pagina de admin.</p>
 </noscript>
-<script defer src="/giveaway/admin/admin.js?v=gta6-claim-20261223"></script>
+<script defer src="/giveaway/draw-math.js?v=gta6-live-20261228"></script>
+<script defer src="/giveaway/demo.js?v=gta6-live-20261228"></script>
+<script defer src="/giveaway/admin/admin.js?v=gta6-live-20261228"></script>
 </body>
 </html>

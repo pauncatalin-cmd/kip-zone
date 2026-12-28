@@ -5,6 +5,14 @@
       "destination": "/api/giveaway/draw?claim=1"
     },
     {
+      "source": "/api/giveaway/state",
+      "destination": "/api/giveaway/draw?state=1"
+    },
+    {
+      "source": "/api/giveaway/verify",
+      "destination": "/api/giveaway/draw?verify=1"
+    },
+    {
       "source": "/api/giveaway/claim-chat",
       "destination": "/api/giveaway/entry?claim=1"
     }
